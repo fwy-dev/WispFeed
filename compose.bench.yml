@@ -1,0 +1,215 @@
+# 只通过 make bench-* 启动，独立于开发环境的配置与数据卷。
+name: feed_bench
+
+x-db: &db postgres://bench_owner:${BENCH_DB_PASSWORD:?}@bench-postgres:5432/feed_bench?sslmode=disable&connect_timeout=5
+x-storage: &storage
+  MINIO_ROOT_USER: bench_storage
+  MINIO_ROOT_PASSWORD: ${BENCH_MINIO_PASSWORD:?}
+x-app: &app
+  <<: *storage
+  DATABASE_URL: *db
+  REDIS_URL: redis://redis:6379/0
+  MINIO_ENDPOINT: http://minio:9000
+  MINIO_BUCKET: feed-bench-media
+  BIG_ACCOUNT: ${BENCH_BIG_ACCOUNT:-1000}
+x-health: &health
+  interval: 3s
+  timeout: 3s
+  retries: 30
+
+services:
+  bench-postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: bench_owner
+      POSTGRES_PASSWORD: ${BENCH_DB_PASSWORD:?}
+      POSTGRES_DB: feed_bench
+      REPLICA_PASSWORD: ${BENCH_REPLICA_PASSWORD:?}
+      BENCH_MARKER: ${BENCH_MARKER:?}
+    command: [postgres, -c, shared_preload_libraries=pg_stat_statements, -c, pg_stat_statements.track_planning=on]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/bench/primary.sh:/docker-entrypoint-initdb.d/primary.sh:ro
+    networks:
+      default:
+        ipv4_address: 172.29.43.10
+    healthcheck:
+      <<: *health
+      # 通过 TCP 等待初始化完成，标记不符时禁止启动 API 迁移。
+      test:
+        - CMD-SHELL
+        - >-
+          PGPASSWORD="$$POSTGRES_PASSWORD" psql -XAt -h 127.0.0.1 -U bench_owner -d feed_bench
+          -c "select marker from bench_guard.identity where name=current_database() and not pg_is_in_recovery()"
+          | grep -Fxq "$$BENCH_MARKER"
+
+  replica:
+    image: postgres:17-alpine
+    environment:
+      PGPASSWORD: ${BENCH_REPLICA_PASSWORD:?}
+    entrypoint: [sh, /replica.sh]
+    command: [postgres, -c, shared_preload_libraries=pg_stat_statements, -c, pg_stat_statements.track_planning=on, -c, wal_receiver_status_interval=1s]
+    volumes:
+      - replicadata:/var/lib/postgresql/data
+      - ./deploy/bench/replica.sh:/replica.sh:ro
+    depends_on:
+      bench-postgres: {condition: service_healthy}
+    healthcheck:
+      <<: *health
+      start_period: 5m
+      test: [CMD-SHELL, "psql -XAt -U bench_owner -d feed_bench -c 'select pg_is_in_recovery()' | grep -qx t"]
+
+  redis:
+    image: redis:8-alpine
+    command: [redis-server, --save, "", --appendonly, "no"]
+    tmpfs: [/data]
+    healthcheck:
+      <<: *health
+      test: [CMD, redis-cli, ping]
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    hostname: bench-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: bench_mq
+      RABBITMQ_DEFAULT_PASS: ${BENCH_MQ_PASSWORD:?}
+    volumes: [mqdata:/var/lib/rabbitmq]
+    healthcheck:
+      <<: *health
+      interval: 10s
+      timeout: 8s
+      test: [CMD, rabbitmq-diagnostics, -q, check_port_connectivity]
+
+  minio:
+    image: feed-minio:local
+    pull_policy: never
+    environment: *storage
+    volumes: [miniodata:/data]
+
+  api:
+    build: .
+    image: feed-bench/api:local
+    deploy:
+      replicas: 2
+    environment:
+      <<: *app
+      JWT_SECRET: ${BENCH_JWT:?}
+      REPLICA_URL: postgres://bench_owner:${BENCH_DB_PASSWORD:?}@replica:5432/feed_bench?sslmode=disable&connect_timeout=5
+      TRUSTED_PROXIES: 172.29.43.0/24
+      IP_PER_MINUTE: ${BENCH_IP_PER_MINUTE:-3000}
+      IP_BURST: ${BENCH_IP_BURST:-100}
+      USER_PER_MINUTE: ${BENCH_USER_PER_MINUTE:-60}
+      USER_BURST: ${BENCH_USER_BURST:-20}
+    depends_on:
+      bench-postgres: {condition: service_healthy}
+      replica: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      minio: {condition: service_started}
+    healthcheck:
+      <<: *health
+      test: [CMD, /api, ready]
+    stop_grace_period: 15s
+
+  worker:
+    build: {context: ., target: worker}
+    image: feed-bench/worker:local
+    environment:
+      <<: *app
+      RABBITMQ_URL: amqp://bench_mq:${BENCH_MQ_PASSWORD:?}@rabbitmq:5672/
+    depends_on:
+      api: {condition: service_healthy}
+      rabbitmq: {condition: service_healthy}
+    healthcheck:
+      <<: *health
+      test: [CMD, /worker, ready]
+    stop_grace_period: 25s
+
+  nginx:
+    image: nginx:1.30.7
+    networks: [default, local]
+    ports:
+      - "127.0.0.1:18080:8080"
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      api: {condition: service_healthy}
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    networks: [default, local]
+    ports: ["127.0.0.1:19090:9090"]
+    volumes:
+      - ./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/prometheus-rules.yml:/etc/prometheus/prometheus-rules.yml:ro
+      - promdata:/prometheus
+    healthcheck:
+      <<: *health
+      test: [CMD, wget, -qO-, "http://localhost:9090/-/ready"]
+
+  grafana:
+    image: grafana/grafana:13.3.1
+    networks: [default, local]
+    ports: ["127.0.0.1:13000:3000"]
+    environment:
+      GF_USERS_DEFAULT_LANGUAGE: zh-Hans
+      GF_SECURITY_ADMIN_PASSWORD: ${BENCH_GRAFANA_PASSWORD:?}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    volumes:
+      - grafanadata:/var/lib/grafana
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    healthcheck:
+      <<: *health
+      test: [CMD, wget, -qO-, "http://localhost:3000/api/health"]
+
+  tools:
+    profiles: [tools]
+    build: {context: ., target: bench-tools}
+    image: feed-bench/tools:local
+    environment:
+      <<: *storage
+      DATABASE_URL: *db
+      REDIS_URL: redis://redis:6379/0
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_BUCKET: feed-bench-media
+      BENCH_MARKER: ${BENCH_MARKER:?}
+      SEED_PASSWORD: ${BENCH_SEED_PASSWORD:?}
+      JWT_SECRET: ${BENCH_JWT:?}
+    volumes:
+      - ./.bench/load:/load
+      - ./.bench/seed:/seed-out
+    tmpfs: [/tmp]
+    read_only: true
+
+  k6:
+    profiles: [tools]
+    image: grafana/k6:2.4.0
+    environment:
+      BASE_URL: http://nginx:8080
+      K6_NO_USAGE_REPORT: "true"
+    volumes:
+      - ./deploy/bench:/scripts:ro
+      - ./.bench/load:/load:ro
+      - ./.bench/seed:/seed-out:ro
+      - ./.bench/results:/results
+
+networks:
+  default:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.29.43.0/24
+  local: {}
+
+volumes:
+  pgdata:
+  replicadata:
+  miniodata:
+  mqdata:
+  promdata:
+  grafanadata:

@@ -1,0 +1,102 @@
+# Prometheus 中文告警规则：保留规范英文指标名与 PromQL，告警摘要与说明全部使用简体中文。
+groups:
+  - name: feed_system_alerts
+    interval: 15s
+    rules:
+      - alert: FeedInstanceDown
+        expr: up{job=~"api|worker"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "服务实例离线（{{ $labels.job }} / {{ $labels.instance }}）"
+          description: "采集目标 {{ $labels.job }} 实例 {{ $labels.instance }} 已连续 30 秒无法访问，请检查容器状态与健康探针。"
+
+      - alert: FeedHighServerErrorRate
+        expr: |
+          (
+            sum(rate(http_requests_total{status=~"5.."}[1m]))
+            /
+            clamp_min(sum(rate(http_requests_total[1m])), 1)
+          ) > 0.01
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "服务端 5xx 错误率超过 1%"
+          description: "近 1 分钟 5xx 错误率达到 {{ $value | humanizePercentage }}，请立即检查 API 日志与数据库/Redis 依赖状态。"
+
+      - alert: FeedHighP99Latency
+        expr: |
+          histogram_quantile(
+            0.99,
+            sum by (le) (rate(http_request_duration_seconds_bucket{status_class="2xx"}[1m]))
+          ) > 0.5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "接口成功请求 P99 延迟超过 500ms"
+          description: "近 1 分钟 2xx 请求整体 P99 响应时间达到 {{ $value | printf \"%.3f\" }}s，请关注慢 SQL 与缓存命中率。"
+
+      - alert: FeedRateLimitSpike
+        expr: sum(rate(http_requests_total{status="429"}[1m])) > 5
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "接口限流（429）请求激增"
+          description: "近 1 分钟每秒触发 429 限流 {{ $value | printf \"%.1f\" }} req/s，请确认是否处于高压测试或突发流量。"
+
+      - alert: FeedDBPoolExhausted
+        expr: |
+          (
+            feed_db_pool_in_use_connections
+            /
+            clamp_min(feed_db_pool_max_connections, 1)
+          ) > 0.85
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "数据库连接池使用率过高（{{ $labels.role }} / {{ $labels.instance }}）"
+          description: "实例 {{ $labels.instance }} 的 {{ $labels.role }} 数据库连接池使用率达到 {{ $value | humanizePercentage }}，存在连接等待风险。"
+
+      - alert: FeedQueueBacklogHigh
+        expr: max(feed_queue_jobs{status="waiting"}) > 1000 or max(feed_queue_oldest_seconds) > 30
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "异步任务队列积压或等待超时"
+          description: "PostgreSQL Outbox 任务队列出现积压或最老任务等待超过 30 秒，请检查 Worker 并发与 RabbitMQ 消费状态。"
+
+      - alert: FeedDeadJobsOrDLQ
+        expr: max(feed_queue_jobs{status="dead"}) > 0 or max(feed_mq_queue_messages{queue="feed.dlq"}) > 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "出现死信任务或 RabbitMQ 死信消息"
+          description: "存在耗尽重试次数的死信任务（jobs.status='dead' 或 feed.dlq 非空），请排查毒丸消息与消费异常。"
+
+      - alert: FeedMQConsumerMissing
+        expr: feed_mq_queue_consumers{queue=~"feed\\.fanout\\.q|notify\\.(like|follow|comment)\\.q"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "RabbitMQ 业务队列缺少活跃消费者（{{ $labels.queue }}）"
+          description: "业务队列 {{ $labels.queue }} 连续 30 秒消费者数为 0，消息将持续积压，请检查 Worker 进程与 MQ 连接。"
+
+      - alert: FeedRedisOrMQFallbackActive
+        expr: |
+          sum(feed_ratelimit_fallback) > 0
+          or sum(rate(feed_timeline_fallbacks_total[1m])) > 0
+          or sum(rate(feed_outbox_mq_fallbacks_total[1m])) > 0
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "系统触发 Redis 或 RabbitMQ 故障降级"
+          description: "限流、时间线缓存或 Outbox 投递已进入降级路径，请检查 Redis/RabbitMQ 服务健康与恢复情况。"

@@ -1,0 +1,218 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${FEED_DB_USER:-feed}
+      POSTGRES_PASSWORD: ${FEED_DB_PASSWORD:?请先执行 make init}
+      REPLICA_PASSWORD: ${REPLICA_PASSWORD:?请先执行 make init}
+      POSTGRES_DB: ${FEED_DB_NAME:-feed}
+    # 启动时预加载语句统计扩展
+    command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements",
+              "-c", "pg_stat_statements.track_planning=on"]
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/primary.sh:/docker-entrypoint-initdb.d/primary.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${FEED_DB_USER:-feed} -d ${FEED_DB_NAME:-feed}"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  # 只读副本承接可容忍短暂延迟的查询
+  replica:
+    image: postgres:17-alpine
+    environment:
+      PGPASSWORD: ${REPLICA_PASSWORD:?请先执行 make init}
+    entrypoint: ["sh", "/replica.sh"]
+    command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements",
+              "-c", "pg_stat_statements.track_planning=on", "-c", "wal_receiver_status_interval=1s"]
+    volumes:
+      - replicadata:/var/lib/postgresql/data
+      - ./deploy/replica.sh:/replica.sh:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${FEED_DB_USER:-feed} -d ${FEED_DB_NAME:-feed}"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+      start_period: 10m
+
+  # 缓存可从数据库重建，关闭磁盘持久化
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  # 独立消息队列（Topic Exchange + DLX 死信队列），Worker 可按 RABBITMQ_URL 启用并支持故障自动降级
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: wispfeed
+      RABBITMQ_DEFAULT_PASS: ${FEED_MQ_PASSWORD:?请先执行 make init}
+    ports:
+      - "127.0.0.1:${RABBITMQ_PORT:-5672}:5672"
+      - "127.0.0.1:${RABBITMQ_MGMT_PORT:-15672}:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_listener", "5672"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+  # 本地对象存储由 make minio 准备镜像和凭据
+  minio:
+    image: feed-minio:local
+    pull_policy: never
+    env_file: .env.minio
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    volumes:
+      - miniodata:/data
+
+  # 用同一镜像启动两个接口实例
+  api:
+    build: .
+    image: feed/api:local
+    env_file:
+      - .env.minio
+      - .env.jwt
+    deploy:
+      replicas: ${API:-2}
+    environment:
+      DATABASE_URL: postgres://${FEED_DB_USER:-feed}:${FEED_DB_PASSWORD:?请先执行 make init}@postgres:5432/${FEED_DB_NAME:-feed}?sslmode=disable&connect_timeout=5
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_BUCKET: feed-media
+      REPLICA_URL: postgres://${FEED_DB_USER:-feed}:${FEED_DB_PASSWORD:?请先执行 make init}@replica:5432/${FEED_DB_NAME:-feed}?sslmode=disable&connect_timeout=5
+      REDIS_URL: redis://redis:6379/0
+      BIG_ACCOUNT: ${BIG_ACCOUNT:-1000}
+      TRUSTED_PROXIES: 172.30.0.0/24
+      IP_PER_MINUTE: ${IP_PER_MINUTE:-3000}
+      IP_BURST: ${IP_BURST:-100}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_started
+      replica:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/api", "ready"]
+      interval: 2s
+      timeout: 3s
+      retries: 3
+    restart: unless-stopped
+    stop_grace_period: 15s
+
+  # 先运行数据库迁移，只有后台镜像包含 FFmpeg
+  worker:
+    build:
+      context: .
+      target: worker
+    image: feed/worker:local
+    env_file: .env.minio
+    deploy:
+      replicas: ${WORKER:-1}
+    environment:
+      MEDIA_DRAFT_TTL: ${MEDIA_DRAFT_TTL:-24h}
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_BUCKET: feed-media
+      DATABASE_URL: postgres://${FEED_DB_USER:-feed}:${FEED_DB_PASSWORD:?请先执行 make init}@postgres:5432/${FEED_DB_NAME:-feed}?sslmode=disable&connect_timeout=5
+      REDIS_URL: redis://redis:6379/0
+      BIG_ACCOUNT: ${BIG_ACCOUNT:-1000}
+      # 显式传空值时仅运行本地 jobs，完整环境默认使用内部 RabbitMQ。
+      RABBITMQ_URL: ${RABBITMQ_URL-amqp://wispfeed:${FEED_MQ_PASSWORD:?请先执行 make init}@rabbitmq:5672/}
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/worker", "ready"]
+      interval: 2s
+      timeout: 3s
+      retries: 3
+    restart: unless-stopped
+    stop_grace_period: 25s
+
+  # 网关统一接收客户端请求
+  nginx:
+    image: nginx:1.30.7
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8088:8088" # 前端静态站点由 make web 构建
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./web/dist:/srv/web:ro
+    depends_on:
+      api:
+        condition: service_healthy
+
+  # 定期采集并保存各进程指标
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/prometheus-rules.yml:/etc/prometheus/prometheus-rules.yml:ro
+      - promdata:/prometheus
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9090/-/ready"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  # 仪表盘需登录，管理员密码由 make init 生成。
+  grafana:
+    image: grafana/grafana:13.3.1
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      GF_USERS_DEFAULT_LANGUAGE: zh-Hans
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?请先执行 make init}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    volumes:
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/health"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  # 旧脚本仅作参考，隔离压测请使用 compose.bench.yml 和 make bench-*
+  k6:
+    image: grafana/k6:2.4.0
+    profiles: [load]
+    volumes:
+      - ./load:/load:ro
+    environment:
+      BASE_URL: http://nginx:8080
+
+# 为所有服务配置固定网段，便于限制可信代理
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+
+volumes:
+  miniodata:
+  pgdata:
+  promdata:
+  replicadata:

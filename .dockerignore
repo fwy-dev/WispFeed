@@ -1,0 +1,7 @@
+# 只发送构建所需文件
+*
+!go.mod
+!go.sum
+!cmd
+!db
+!internal

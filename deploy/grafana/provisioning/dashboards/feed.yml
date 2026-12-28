@@ -1,0 +1,7 @@
+# 从指定目录加载 JSON 格式的仪表盘
+apiVersion: 1
+providers:
+  - name: feed
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards

@@ -1,0 +1,637 @@
+{
+  "title": "WispFeed 中文监控总览",
+  "uid": "feed",
+  "schemaVersion": 39,
+  "version": 2,
+  "refresh": "5s",
+  "time": { "from": "now-15m", "to": "now" },
+  "timezone": "browser",
+  "panels": [
+    {
+      "id": 100,
+      "type": "row",
+      "title": "一、系统运行总览",
+      "collapsed": false,
+      "gridPos": { "x": 0, "y": 0, "w": 24, "h": 1 }
+    },
+    {
+      "id": 101,
+      "title": "在线进程数",
+      "type": "stat",
+      "gridPos": { "x": 0, "y": 1, "w": 3, "h": 3 },
+      "options": { "graphMode": "none" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "noValue": "0",
+          "thresholds": { "steps": [{ "color": "red", "value": null }, { "color": "green", "value": 1 }] }
+        }
+      },
+      "targets": [{ "expr": "sum(up{job=~\"api|worker\"})", "legendFormat": "在线数" }]
+    },
+    {
+      "id": 102,
+      "title": "每秒请求量 QPS",
+      "type": "stat",
+      "gridPos": { "x": 3, "y": 1, "w": 3, "h": 3 },
+      "options": { "graphMode": "area" },
+      "fieldConfig": { "defaults": { "unit": "reqps", "noValue": "0" } },
+      "targets": [{ "expr": "sum(rate(http_requests_total[30s]))", "legendFormat": "总 QPS" }]
+    },
+    {
+      "id": 103,
+      "title": "业务成功率 (2xx)",
+      "type": "stat",
+      "gridPos": { "x": 6, "y": 1, "w": 3, "h": 3 },
+      "options": { "graphMode": "none" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "100%",
+          "thresholds": {
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "yellow", "value": 0.95 },
+              { "color": "green", "value": 0.99 }
+            ]
+          }
+        }
+      },
+      "targets": [{
+        "expr": "sum(rate(http_requests_total{status=~\"2..\"}[30s])) / clamp_min(sum(rate(http_requests_total[30s])), 1e-9)",
+        "legendFormat": "成功率"
+      }]
+    },
+    {
+      "id": 104,
+      "title": "服务端错误率 (5xx)",
+      "type": "stat",
+      "gridPos": { "x": 9, "y": 1, "w": 3, "h": 3 },
+      "options": { "graphMode": "none" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "0%",
+          "thresholds": {
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 0.001 },
+              { "color": "red", "value": 0.01 }
+            ]
+          }
+        }
+      },
+      "targets": [{
+        "expr": "sum(rate(http_requests_total{status=~\"5..\"}[30s])) / clamp_min(sum(rate(http_requests_total[30s])), 1e-9)",
+        "legendFormat": "5xx 占比"
+      }]
+    },
+    {
+      "id": 105,
+      "title": "成功请求 P99 延迟",
+      "type": "stat",
+      "gridPos": { "x": 12, "y": 1, "w": 3, "h": 3 },
+      "options": { "graphMode": "none" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "0",
+          "thresholds": {
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 0.1 },
+              { "color": "red", "value": 0.5 }
+            ]
+          }
+        }
+      },
+      "targets": [{
+        "expr": "histogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bucket{status_class=\"2xx\"}[30s])))",
+        "legendFormat": "P99"
+      }]
+    },
+    {
+      "id": 106,
+      "title": "每秒限流请求 (429)",
+      "type": "stat",
+      "gridPos": { "x": 15, "y": 1, "w": 3, "h": 3 },
+      "options": { "graphMode": "area" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "noValue": "0",
+          "thresholds": {
+            "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 0.1 }]
+          }
+        }
+      },
+      "targets": [{ "expr": "sum(rate(http_requests_total{status=\"429\"}[30s]))", "legendFormat": "429/s" }]
+    },
+    {
+      "id": 107,
+      "title": "待执行任务数",
+      "type": "stat",
+      "gridPos": { "x": 18, "y": 1, "w": 3, "h": 3 },
+      "options": { "graphMode": "none" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "noValue": "0",
+          "thresholds": {
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 100 },
+              { "color": "red", "value": 1000 }
+            ]
+          }
+        }
+      },
+      "targets": [{ "expr": "max(feed_queue_jobs{status=\"waiting\"})", "legendFormat": "待执行" }]
+    },
+    {
+      "id": 108,
+      "title": "SSE 在线连接数",
+      "type": "stat",
+      "gridPos": { "x": 21, "y": 1, "w": 3, "h": 3 },
+      "options": { "graphMode": "none" },
+      "fieldConfig": { "defaults": { "unit": "none", "noValue": "0" } },
+      "targets": [{ "expr": "sum(feed_live_streams)", "legendFormat": "在线连接" }]
+    },
+    {
+      "id": 109,
+      "title": "各路由每秒请求量 QPS",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 4, "w": 8, "h": 6 },
+      "fieldConfig": { "defaults": { "unit": "reqps" } },
+      "targets": [{
+        "expr": "sum by (route) (rate(http_requests_total[30s]))",
+        "legendFormat": "{{route}}"
+      }]
+    },
+    {
+      "id": 110,
+      "title": "成功请求 P50 / P95 / P99 响应时间 (2xx)",
+      "type": "timeseries",
+      "gridPos": { "x": 8, "y": 4, "w": 8, "h": 6 },
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(http_request_duration_seconds_bucket{status_class=\"2xx\"}[30s])))",
+          "legendFormat": "P50（成功）"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{status_class=\"2xx\"}[30s])))",
+          "legendFormat": "P95（成功）"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bucket{status_class=\"2xx\"}[30s])))",
+          "legendFormat": "P99（成功）"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bucket{status_class=~\"4xx|5xx\"}[30s])))",
+          "legendFormat": "P99（失败/限流）"
+        }
+      ]
+    },
+    {
+      "id": 111,
+      "title": "限流 (429) 与非 2xx 异常状态速率",
+      "type": "timeseries",
+      "gridPos": { "x": 16, "y": 4, "w": 8, "h": 6 },
+      "fieldConfig": { "defaults": { "unit": "reqps" } },
+      "targets": [
+        {
+          "expr": "sum by (route) (rate(http_requests_total{status=\"429\"}[30s]))",
+          "legendFormat": "限流 429 · {{route}}"
+        },
+        {
+          "expr": "sum by (status) (rate(http_requests_total{status=~\"4..\",status!=\"429\"}[30s]))",
+          "legendFormat": "客户端异常 {{status}}"
+        },
+        {
+          "expr": "sum by (status) (rate(http_requests_total{status=~\"5..\"}[30s]))",
+          "legendFormat": "服务端错误 {{status}}"
+        }
+      ]
+    },
+    {
+      "id": 112,
+      "title": "API 实例负载分布",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 10, "w": 6, "h": 5 },
+      "fieldConfig": { "defaults": { "unit": "reqps" } },
+      "targets": [{
+        "expr": "sum by (instance) (rate(http_requests_total{job=\"api\"}[30s]))",
+        "legendFormat": "API {{instance}}"
+      }]
+    },
+    {
+      "id": 113,
+      "title": "Goroutine 数量",
+      "type": "timeseries",
+      "gridPos": { "x": 6, "y": 10, "w": 6, "h": 5 },
+      "fieldConfig": { "defaults": { "unit": "short" } },
+      "targets": [{
+        "expr": "go_goroutines{job=~\"api|worker\"}",
+        "legendFormat": "{{job}} ({{instance}})"
+      }]
+    },
+    {
+      "id": 114,
+      "title": "Go 堆内存占用",
+      "type": "timeseries",
+      "gridPos": { "x": 12, "y": 10, "w": 6, "h": 5 },
+      "fieldConfig": { "defaults": { "unit": "bytes" } },
+      "targets": [
+        {
+          "expr": "go_memstats_heap_inuse_bytes{job=~\"api|worker\"}",
+          "legendFormat": "堆占用 {{job}} ({{instance}})"
+        },
+        {
+          "expr": "go_memstats_heap_alloc_bytes{job=~\"api|worker\"}",
+          "legendFormat": "堆分配 {{job}} ({{instance}})"
+        }
+      ]
+    },
+    {
+      "id": 115,
+      "title": "Go GC 停顿耗时 (P75 / Max)",
+      "type": "timeseries",
+      "gridPos": { "x": 18, "y": 10, "w": 6, "h": 5 },
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "targets": [
+        {
+          "expr": "go_gc_duration_seconds{job=~\"api|worker\",quantile=\"0.75\"}",
+          "legendFormat": "GC P75 · {{job}} ({{instance}})"
+        },
+        {
+          "expr": "go_gc_duration_seconds{job=~\"api|worker\",quantile=\"1\"}",
+          "legendFormat": "GC Max · {{job}} ({{instance}})"
+        }
+      ]
+    },
+
+    {
+      "id": 200,
+      "type": "row",
+      "title": "二、Feed 与缓存性能",
+      "collapsed": false,
+      "gridPos": { "x": 0, "y": 15, "w": 24, "h": 1 }
+    },
+    {
+      "id": 201,
+      "title": "Feed 接口响应时间 (GET /feed · 2xx)",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 16, "w": 8, "h": 6 },
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(http_request_duration_seconds_bucket{route=\"GET /feed\",status_class=\"2xx\"}[30s])))",
+          "legendFormat": "Feed P50"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{route=\"GET /feed\",status_class=\"2xx\"}[30s])))",
+          "legendFormat": "Feed P95"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bucket{route=\"GET /feed\",status_class=\"2xx\"}[30s])))",
+          "legendFormat": "Feed P99"
+        }
+      ]
+    },
+    {
+      "id": 202,
+      "title": "用户时间线与大 V 作者缓存命中率",
+      "type": "timeseries",
+      "gridPos": { "x": 8, "y": 16, "w": 8, "h": 6 },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1 } },
+      "targets": [
+        {
+          "expr": "sum(rate(feed_timeline_hits_total[30s])) / clamp_min(sum(rate(feed_timeline_hits_total[30s])) + sum(rate(feed_timeline_misses_total[30s])), 1e-9)",
+          "legendFormat": "用户时间线缓存命中率"
+        },
+        {
+          "expr": "sum(rate(feed_celebrity_cache_hits_total[30s])) / clamp_min(sum(rate(feed_celebrity_cache_hits_total[30s])) + sum(rate(feed_celebrity_cache_misses_total[30s])), 1e-9)",
+          "legendFormat": "大 V 作者缓存命中率"
+        }
+      ]
+    },
+    {
+      "id": 203,
+      "title": "L1 本地缓存与 L2 Redis 命中率",
+      "type": "timeseries",
+      "gridPos": { "x": 16, "y": 16, "w": 8, "h": 6 },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1 } },
+      "targets": [
+        {
+          "expr": "sum by (cache) (rate(feed_cache_events_total{event=\"l1_hit\"}[30s])) / clamp_min(sum by (cache) (rate(feed_cache_events_total{event=~\"l1_hit|l2_hit|l3_hit|l3_miss|negative_hit\"}[30s])), 1e-9)",
+          "legendFormat": "L1 命中率 · {{cache}}"
+        },
+        {
+          "expr": "sum by (cache) (rate(feed_cache_events_total{event=\"l2_hit\"}[30s])) / clamp_min(sum by (cache) (rate(feed_cache_events_total{event=~\"l2_hit|l3_hit|l3_miss\"}[30s])), 1e-9)",
+          "legendFormat": "L2 Redis 命中率 · {{cache}}"
+        }
+      ]
+    },
+    {
+      "id": 204,
+      "title": "PostgreSQL 回源次数（时间线 + 实体缓存）",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 22, "w": 6, "h": 5 },
+      "fieldConfig": { "defaults": { "unit": "ops" } },
+      "targets": [
+        {
+          "expr": "sum(rate(feed_timeline_sql_reads_total[30s]))",
+          "legendFormat": "时间线 SQL 回源/直查"
+        },
+        {
+          "expr": "sum by (cache) (rate(feed_cache_events_total{event=~\"l3_hit|l3_miss\"}[30s]))",
+          "legendFormat": "L3 回源 · {{cache}}"
+        }
+      ]
+    },
+    {
+      "id": 205,
+      "title": "缓存重建与 Singleflight 合并次数",
+      "type": "timeseries",
+      "gridPos": { "x": 6, "y": 22, "w": 6, "h": 5 },
+      "fieldConfig": { "defaults": { "unit": "ops" } },
+      "targets": [
+        {
+          "expr": "sum(rate(feed_timeline_rebuilds_total[30s]))",
+          "legendFormat": "时间线重建速率"
+        },
+        {
+          "expr": "sum(rate(feed_timeline_singleflight_shared_total[30s]))",
+          "legendFormat": "时间线 singleflight 合并"
+        },
+        {
+          "expr": "sum by (cache) (rate(feed_cache_events_total{event=\"sf_shared\"}[30s]))",
+          "legendFormat": "实体 singleflight 合并 · {{cache}}"
+        }
+      ]
+    },
+    {
+      "id": 206,
+      "title": "SQL 降级次数与 Redis 错误速率",
+      "type": "timeseries",
+      "gridPos": { "x": 12, "y": 22, "w": 6, "h": 5 },
+      "fieldConfig": { "defaults": { "unit": "ops" } },
+      "targets": [
+        {
+          "expr": "sum(rate(feed_timeline_fallbacks_total[30s]))",
+          "legendFormat": "时间线降级 SQL"
+        },
+        {
+          "expr": "sum by (cache) (rate(feed_cache_events_total{event=\"l2_fallback\"}[30s]))",
+          "legendFormat": "实体缓存 L2 降级 · {{cache}}"
+        },
+        {
+          "expr": "sum by (command) (rate(feed_redis_errors_total[30s]))",
+          "legendFormat": "Redis 错误 · {{command}}"
+        }
+      ]
+    },
+    {
+      "id": 207,
+      "title": "Redis 命令 P99 耗时",
+      "type": "timeseries",
+      "gridPos": { "x": 18, "y": 22, "w": 6, "h": 5 },
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "targets": [{
+        "expr": "histogram_quantile(0.99, sum by (le, command) (rate(feed_redis_call_seconds_bucket[30s])))",
+        "legendFormat": "P99 · {{command}}"
+      }]
+    },
+
+    {
+      "id": 300,
+      "type": "row",
+      "title": "三、数据库与异步任务",
+      "collapsed": false,
+      "gridPos": { "x": 0, "y": 27, "w": 24, "h": 1 }
+    },
+    {
+      "id": 301,
+      "title": "主从数据库连接池使用情况",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 28, "w": 8, "h": 6 },
+      "fieldConfig": { "defaults": { "unit": "short" } },
+      "targets": [
+        {
+          "expr": "feed_db_pool_in_use_connections",
+          "legendFormat": "使用中 · {{role}} · {{job}} ({{instance}})"
+        },
+        {
+          "expr": "max by (role) (feed_db_pool_max_connections{job=\"api\"})",
+          "legendFormat": "API 连接池上限 · {{role}}"
+        }
+      ]
+    },
+    {
+      "id": 302,
+      "title": "数据库连接池等待耗时",
+      "type": "timeseries",
+      "gridPos": { "x": 8, "y": 28, "w": 8, "h": 6 },
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "targets": [
+        {
+          "expr": "sum by (role, job) (rate(feed_db_pool_wait_seconds_total[30s]))",
+          "legendFormat": "每秒累计等待时长 · {{role}} ({{job}})"
+        },
+        {
+          "expr": "sum by (role, job) (rate(feed_db_pool_wait_seconds_total[30s])) / clamp_min(sum by (role, job) (rate(feed_db_pool_waits_total[30s])), 1e-9)",
+          "legendFormat": "单次平均等待时长 · {{role}} ({{job}})"
+        }
+      ]
+    },
+    {
+      "id": 303,
+      "title": "慢 SQL 分析 (pg_stat_statements)",
+      "type": "timeseries",
+      "gridPos": { "x": 16, "y": 28, "w": 8, "h": 6 },
+      "fieldConfig": { "defaults": { "unit": "ms" } },
+      "targets": [
+        {
+          "expr": "max(feed_pg_slow_query_max_mean_ms)",
+          "legendFormat": "最慢语句平均耗时 (ms)"
+        },
+        {
+          "expr": "max(feed_pg_slow_statements)",
+          "legendFormat": "慢 SQL 语句数 (>=20ms)"
+        }
+      ]
+    },
+    {
+      "id": 304,
+      "title": "任务队列状态与最老任务等待时间",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 34, "w": 8, "h": 5 },
+      "fieldConfig": { "defaults": { "unit": "short" } },
+      "targets": [
+        {
+          "expr": "max by (status) (feed_queue_jobs)",
+          "legendFormat": "任务数 · {{status}}"
+        },
+        {
+          "expr": "max(feed_queue_oldest_seconds)",
+          "legendFormat": "最老任务等待 (秒)"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(feed_job_wait_seconds_bucket[30s])))",
+          "legendFormat": "已执行任务排队 P99 (秒)"
+        }
+      ]
+    },
+    {
+      "id": 305,
+      "title": "Worker 每秒处理量与失败重试",
+      "type": "timeseries",
+      "gridPos": { "x": 8, "y": 34, "w": 8, "h": 5 },
+      "fieldConfig": { "defaults": { "unit": "ops" } },
+      "targets": [
+        {
+          "expr": "sum by (kind) (rate(feed_jobs_total{result=\"done\"}[30s]))",
+          "legendFormat": "本地/Relay 完成 · {{kind}}"
+        },
+        {
+          "expr": "sum by (queue) (rate(feed_mq_consumed_total{result=\"acked\"}[30s]))",
+          "legendFormat": "MQ 消费成功 · {{queue}}"
+        },
+        {
+          "expr": "sum(rate(feed_jobs_total{result=\"failed\"}[30s]))",
+          "legendFormat": "任务失败速率"
+        },
+        {
+          "expr": "sum(rate(feed_mq_retried_total[30s]))",
+          "legendFormat": "MQ 重试速率"
+        },
+        {
+          "expr": "sum(rate(feed_mq_dlq_total[30s]))",
+          "legendFormat": "MQ 死信速率"
+        }
+      ]
+    },
+    {
+      "id": 306,
+      "title": "RabbitMQ 队列积压与点赞增量合并",
+      "type": "timeseries",
+      "gridPos": { "x": 16, "y": 34, "w": 8, "h": 5 },
+      "fieldConfig": { "defaults": { "unit": "short" } },
+      "targets": [
+        {
+          "expr": "max by (queue) (feed_mq_queue_messages)",
+          "legendFormat": "MQ 积压 · {{queue}}"
+        },
+        {
+          "expr": "max by (queue) (feed_mq_queue_consumers)",
+          "legendFormat": "MQ 消费者 · {{queue}}"
+        },
+        {
+          "expr": "max(feed_like_deltas)",
+          "legendFormat": "待合并点赞增量"
+        },
+        {
+          "expr": "sum(rate(feed_like_deltas_folded_total[30s]))",
+          "legendFormat": "点赞增量合并速率 (/s)"
+        }
+      ]
+    },
+
+    {
+      "id": 400,
+      "type": "row",
+      "title": "四、实时互动与可靠性",
+      "collapsed": false,
+      "gridPos": { "x": 0, "y": 39, "w": 24, "h": 1 }
+    },
+    {
+      "id": 401,
+      "title": "SSE 实时连接与推送失败",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 40, "w": 6, "h": 5 },
+      "fieldConfig": { "defaults": { "unit": "short" } },
+      "targets": [
+        {
+          "expr": "feed_live_streams",
+          "legendFormat": "在线连接 · {{instance}}"
+        },
+        {
+          "expr": "sum(rate(feed_live_dropped_total[30s]))",
+          "legendFormat": "慢连接主动断开 (/s)"
+        },
+        {
+          "expr": "sum(rate(feed_live_publish_errors_total[30s]))",
+          "legendFormat": "实时推送失败 (/s)"
+        }
+      ]
+    },
+    {
+      "id": 402,
+      "title": "私信发送成功率",
+      "type": "timeseries",
+      "gridPos": { "x": 6, "y": 40, "w": 6, "h": 5 },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1 } },
+      "targets": [
+        {
+          "expr": "sum(rate(feed_dm_send_total{result=~\"created|replay\"}[30s])) / clamp_min(sum(rate(feed_dm_send_total[30s])), 1e-9)",
+          "legendFormat": "私信发送成功率（含幂等重放）"
+        },
+        {
+          "expr": "sum(rate(feed_dm_send_total{result=\"restricted\"}[30s])) / clamp_min(sum(rate(feed_dm_send_total[30s])), 1e-9)",
+          "legendFormat": "未互关限发拦截占比"
+        }
+      ]
+    },
+    {
+      "id": 403,
+      "title": "重复请求幂等命中与私信发送速率",
+      "type": "timeseries",
+      "gridPos": { "x": 12, "y": 40, "w": 6, "h": 5 },
+      "fieldConfig": { "defaults": { "unit": "ops" } },
+      "targets": [
+        {
+          "expr": "sum(rate(feed_post_create_total{result=\"replay\"}[30s]))",
+          "legendFormat": "发帖幂等重放命中 (/s)"
+        },
+        {
+          "expr": "sum(rate(feed_dm_send_total{result=\"replay\"}[30s]))",
+          "legendFormat": "私信幂等重放命中 (/s)"
+        },
+        {
+          "expr": "sum(rate(feed_dm_send_total{result=\"created\"}[30s]))",
+          "legendFormat": "私信新消息成功 (/s)"
+        },
+        {
+          "expr": "sum(rate(feed_dm_send_total{result=\"error\"}[30s]))",
+          "legendFormat": "私信发送异常 (/s)"
+        }
+      ]
+    },
+    {
+      "id": 404,
+      "title": "发帖到分发完成的延迟与系统降级状态",
+      "type": "timeseries",
+      "gridPos": { "x": 18, "y": 40, "w": 6, "h": 5 },
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(feed_post_visibility_seconds_bucket[1m])))",
+          "legendFormat": "分发延迟 P50 (s)"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(feed_post_visibility_seconds_bucket[1m])))",
+          "legendFormat": "分发延迟 P95 (s)"
+        },
+        {
+          "expr": "sum(feed_ratelimit_fallback)",
+          "legendFormat": "限流降级实例数"
+        },
+        {
+          "expr": "sum(rate(feed_outbox_mq_fallbacks_total[30s]))",
+          "legendFormat": "MQ 降级本地执行 (/s)"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,579 @@
+@base = http://localhost:8080
+# 仅用于本地演示，实际注册请使用自己的密码
+@demoPassword = demo-password-2026
+
+### 注册账号
+# @name registerAlice
+POST {{base}}/users
+Content-Type: application/json
+
+{ "handle": "alice", "password": "{{demoPassword}}" }
+
+### 用户名密码登录，令牌过期后可刷新或重新登录
+# @name alice
+POST {{base}}/login
+Content-Type: application/json
+
+{ "handle": "alice", "password": "{{demoPassword}}" }
+
+### 使用 refresh_token 轮换会话并续期
+# @name refreshAlice
+POST {{base}}/refresh
+Content-Type: application/json
+
+{ "refresh_token": "{{alice.response.body.refresh_token}}" }
+
+### 退出当前会话（仅撤销单条 refresh_token）
+# @name logoutAlice
+POST {{base}}/logout
+Content-Type: application/json
+
+{ "refresh_token": "{{refreshAlice.response.body.refresh_token}}" }
+
+### 退出当前账号的全部设备会话
+# @name logoutAllAlice
+POST {{base}}/logout/all
+Authorization: Bearer {{alice.response.body.token}}
+
+### 重复注册同名账号
+# @name taken
+POST {{base}}/users
+Content-Type: application/json
+
+{ "handle": "alice", "password": "{{demoPassword}}" }
+
+### 注册第二个用户
+# @name bob
+POST {{base}}/users
+Content-Type: application/json
+
+{ "handle": "bob", "password": "{{demoPassword}}" }
+
+### Alice 发帖
+# @name first
+POST {{base}}/posts
+Authorization: Bearer {{alice.response.body.token}}
+Content-Type: application/json
+
+{ "body": "hello, feed" }
+
+### Alice 再次发帖
+# @name second
+POST {{base}}/posts
+Authorization: Bearer {{alice.response.body.token}}
+Content-Type: application/json
+
+{ "body": "one sitting, one social network" }
+
+### 未登录发帖
+# @name anonymous
+POST {{base}}/posts
+Content-Type: application/json
+
+{ "body": "who am I?" }
+
+### 查询 Alice 的帖子，最新的排在前面
+# @name list
+GET {{base}}/users/alice/posts
+
+### 游客浏览全站最新帖子（无需令牌）
+# @name exploreGuest
+GET {{base}}/explore?limit=5
+
+### 已登录浏览全站最新帖子（带个性化 liked 字段）
+# @name exploreSigned
+GET {{base}}/explore?limit=5
+Authorization: Bearer {{alice.response.body.token}}
+
+### 游客查看单帖详情
+# @name postDetail
+GET {{base}}/posts/{{first.response.body.id}}
+
+### 游客查看热门账号推荐
+# @name guestSuggestions
+GET {{base}}/suggestions
+
+### 点赞榜第一页（双字段游标）
+# @name likesRank1
+GET {{base}}/explore/likes?limit=5
+
+### 点赞榜下一页（传入 cursor_likes 与 cursor_id）
+# @name likesRank2
+GET {{base}}/explore/likes?limit=5&cursor_likes={{likesRank1.response.body.next_cursor.likes}}&cursor_id={{likesRank1.response.body.next_cursor.id}}
+
+### 近 1 小时热榜第一页（快照分页）
+# @name hotRank1
+GET {{base}}/explore/hot?limit=5
+
+### 热榜下一页（复用同一 as_of 快照）
+# @name hotRank2
+GET {{base}}/explore/hot?limit=5&as_of={{hotRank1.response.body.as_of}}&offset={{hotRank1.response.body.next_offset}}
+
+### 游客浏览竖屏短视频流（仅包含已就绪视频附件的帖子）
+# @name exploreVideos
+GET {{base}}/explore/videos?limit=5
+
+### 注册第三个用户
+# @name carol
+POST {{base}}/users
+Content-Type: application/json
+
+{ "handle": "carol", "password": "{{demoPassword}}" }
+
+### Carol 关注 Alice
+# @name follow
+POST {{base}}/users/alice/follow
+Authorization: Bearer {{carol.response.body.token}}
+
+### Carol 关注 Bob
+# @name followBob
+POST {{base}}/users/bob/follow
+Authorization: Bearer {{carol.response.body.token}}
+
+### 关注不存在的账号
+# @name nobody
+POST {{base}}/users/dave/follow
+Authorization: Bearer {{carol.response.body.token}}
+
+### Carol 取消关注 Bob
+# @name unfollow
+DELETE {{base}}/users/bob/follow
+Authorization: Bearer {{carol.response.body.token}}
+
+### Carol 关注自己
+# @name herself
+POST {{base}}/users/carol/follow
+Authorization: Bearer {{carol.response.body.token}}
+
+### Bob 发帖
+# @name third
+POST {{base}}/posts
+Authorization: Bearer {{bob.response.body.token}}
+Content-Type: application/json
+
+{ "body": "bob here, good morning" }
+
+### Alice 再次发帖
+# @name fourth
+POST {{base}}/posts
+Authorization: Bearer {{alice.response.body.token}}
+Content-Type: application/json
+
+{ "body": "somebody is listening now" }
+
+### Carol 浏览时 Bob 新增帖子
+# @name late
+POST {{base}}/posts
+Authorization: Bearer {{bob.response.body.token}}
+Content-Type: application/json
+
+{ "body": "while you were reading" }
+
+### Carol 首页第一页
+# @name page1
+GET {{base}}/feed?limit=2
+Authorization: Bearer {{carol.response.body.token}}
+
+### 第二页
+# @name page2
+GET {{base}}/feed?limit=2&cursor={{page1.response.body.next_cursor}}
+Authorization: Bearer {{carol.response.body.token}}
+
+### 第三页
+# @name page3
+GET {{base}}/feed?limit=2&cursor={{page2.response.body.next_cursor}}
+Authorization: Bearer {{carol.response.body.token}}
+
+### 使用非法帖子游标
+# @name badCursor
+GET {{base}}/feed?cursor=latest
+Authorization: Bearer {{carol.response.body.token}}
+
+### 以下示例使用 make seed 创建的模拟账号
+# 在 REST Client 环境变量中设置 seedPassword，值取自本机 .env.seed。
+
+### 登录模拟账号 user1
+# @name login1
+POST {{base}}/login
+Content-Type: application/json
+
+{ "handle": "user1", "password": "{{seedPassword}}" }
+
+### 登录模拟账号 user42
+# @name login42
+POST {{base}}/login
+Content-Type: application/json
+
+{ "handle": "user42", "password": "{{seedPassword}}" }
+
+### 登录模拟账号 user115
+# @name login115
+POST {{base}}/login
+Content-Type: application/json
+
+{ "handle": "user115", "password": "{{seedPassword}}" }
+
+### 登录模拟账号 user363
+# @name login363
+POST {{base}}/login
+Content-Type: application/json
+
+{ "handle": "user363", "password": "{{seedPassword}}" }
+
+### 登录模拟账号 user739
+# @name login739
+POST {{base}}/login
+Content-Type: application/json
+
+{ "handle": "user739", "password": "{{seedPassword}}" }
+
+### 登录模拟账号 user2000
+# @name login2000
+POST {{base}}/login
+Content-Type: application/json
+
+{ "handle": "user2000", "password": "{{seedPassword}}" }
+
+### 登录模拟账号 user16726
+# @name login16726
+POST {{base}}/login
+Content-Type: application/json
+
+{ "handle": "user16726", "password": "{{seedPassword}}" }
+
+### 查询测试用户首页，需先生成数据
+# @name seeded
+GET {{base}}/feed?limit=2
+Authorization: Bearer {{login42.response.body.token}}
+
+### 有三十个粉丝的普通账号发帖
+# @name quietPost
+POST {{base}}/posts
+Authorization: Bearer {{login16726.response.body.token}}
+Content-Type: application/json
+
+{ "body": "good morning from a quiet account" }
+
+### 其中一位粉丝读取首页
+# @name follower
+GET {{base}}/feed?limit=2
+Authorization: Bearer {{login2000.response.body.token}}
+
+### 关注 199 个账号的用户读取首页
+# @name heavy
+GET {{base}}/feed?limit=2
+Authorization: Bearer {{login363.response.body.token}}
+
+### 粉丝数为 29620 的热门账号发帖
+# @name bigPost
+POST {{base}}/posts
+Authorization: Bearer {{login1.response.body.token}}
+Content-Type: application/json
+
+{ "body": "hello, everybody" }
+
+### 热门账号再次发帖
+# @name bigAgain
+POST {{base}}/posts
+Authorization: Bearer {{login1.response.body.token}}
+Content-Type: application/json
+
+{ "body": "can anybody hear me?" }
+
+### 热门账号的粉丝读取首页
+# @name fan
+GET {{base}}/feed?limit=2
+Authorization: Bearer {{login739.response.body.token}}
+
+### Redis 拒绝写入时普通账号发帖
+# @name lost
+POST {{base}}/posts
+Authorization: Bearer {{login16726.response.body.token}}
+Content-Type: application/json
+
+{ "body": "is this thing on?" }
+
+### 后台进程停止后再次发帖
+# @name queued
+POST {{base}}/posts
+Authorization: Bearer {{login16726.response.body.token}}
+Content-Type: application/json
+
+{ "body": "this one waits for a worker" }
+
+### Redis 已满且后台进程运行时发帖
+# @name retried
+POST {{base}}/posts
+Authorization: Bearer {{login16726.response.body.token}}
+Content-Type: application/json
+
+{ "body": "Redis was full when I wrote this" }
+
+### 重复读取并观察剩余配额
+# @name again
+GET {{base}}/feed?limit=1
+Authorization: Bearer {{login42.response.body.token}}
+
+### 高频访问的账号读取首页
+# @name hammered
+GET {{base}}/feed?limit=1
+Authorization: Bearer {{login16726.response.body.token}}
+
+### 请求空页以检查响应头
+# @name counted
+GET {{base}}/feed?limit=1&cursor=1
+Authorization: Bearer {{login42.response.body.token}}
+
+### Redis 不可用期间发帖
+# @name spare
+POST {{base}}/posts
+Authorization: Bearer {{login2000.response.body.token}}
+Content-Type: application/json
+
+{ "body": "is Redis there?" }
+
+### 为普通账号的帖子点赞
+# @name like
+POST {{base}}/posts/{{quietPost.response.body.id}}/like
+Authorization: Bearer {{login2000.response.body.token}}
+
+### 取消点赞
+# @name unlike
+DELETE {{base}}/posts/{{quietPost.response.body.id}}/like
+Authorization: Bearer {{login2000.response.body.token}}
+
+### 为不存在的帖子点赞
+# @name missing
+POST {{base}}/posts/999999999/like
+Authorization: Bearer {{login2000.response.body.token}}
+
+### 查看该用户最新的首页内容
+# @name liked
+GET {{base}}/feed?limit=1
+Authorization: Bearer {{login2000.response.body.token}}
+
+### 热门账号的粉丝查看首页最新内容
+# @name reader
+GET {{base}}/feed?limit=1
+Authorization: Bearer {{login739.response.body.token}}
+
+### 普通账号的通知按时间倒序排列
+# @name inbox
+GET {{base}}/notifications?limit=2
+Authorization: Bearer {{login16726.response.body.token}}
+
+### 查看未读总数
+# @name unread
+GET {{base}}/notifications/unread
+Authorization: Bearer {{login16726.response.body.token}}
+
+### 标记已读到最新一条
+# @name seen
+POST {{base}}/notifications/read
+Authorization: Bearer {{login16726.response.body.token}}
+Content-Type: application/json
+
+{ "up_to": {{inbox.response.body.notifications[0].id}} }
+
+### 单条标记已读（不影响其余未读通知）
+# @name readOneNotification
+PUT {{base}}/notifications/{{inbox.response.body.notifications[0].id}}/read
+Authorization: Bearer {{login16726.response.body.token}}
+
+### 一键全部标为已读
+# @name readAllNotifications
+POST {{base}}/notifications/read
+Authorization: Bearer {{login16726.response.body.token}}
+Content-Type: application/json
+
+{ "all": true }
+
+### 热门账号查看未读数
+# @name bigUnread
+GET {{base}}/notifications/unread
+Authorization: Bearer {{login1.response.body.token}}
+
+### 查看通知列表
+# @name bigInbox
+GET {{base}}/notifications?limit=1
+Authorization: Bearer {{login1.response.body.token}}
+
+### 再增加三位点赞用户
+# @name like2
+POST {{base}}/posts/{{quietPost.response.body.id}}/like
+Authorization: Bearer {{login739.response.body.token}}
+
+###
+# @name like3
+POST {{base}}/posts/{{quietPost.response.body.id}}/like
+Authorization: Bearer {{login42.response.body.token}}
+
+###
+# @name like4
+POST {{base}}/posts/{{quietPost.response.body.id}}/like
+Authorization: Bearer {{login363.response.body.token}}
+
+### 拥有 966 个粉丝的账号发帖，测试大批量分发
+# @name widePost
+POST {{base}}/posts
+Authorization: Bearer {{login115.response.body.token}}
+Content-Type: application/json
+
+{ "body": "hello to all 966 of you" }
+
+### 普通账号发布新帖
+# @name mine
+POST {{base}}/posts
+Authorization: Bearer {{login16726.response.body.token}}
+Content-Type: application/json
+
+{ "body": "did this make it?" }
+
+### 作者立即读取自己的主页
+# @name myPage
+GET {{base}}/users/user16726/posts
+Authorization: Bearer {{login16726.response.body.token}}
+
+### 其他用户读取同一主页
+# @name theirPage
+GET {{base}}/users/user16726/posts
+
+### 注册新用户
+# @name newcomer
+POST {{base}}/users
+Content-Type: application/json
+
+{ "handle": "newcomer", "password": "{{demoPassword}}" }
+
+### 查询当前令牌所属用户
+# @name whoAmI
+GET {{base}}/me
+Authorization: Bearer {{newcomer.response.body.token}}
+
+### 编辑个人简介与修改用户名
+# @name editProfile
+PATCH {{base}}/me
+Authorization: Bearer {{newcomer.response.body.token}}
+Content-Type: application/json
+
+{ "handle": "newcomer_2026", "bio": "building a fast feed" }
+
+### 移除自定义头像
+# @name removeAvatar
+DELETE {{base}}/me/avatar
+Authorization: Bearer {{newcomer.response.body.token}}
+
+### 新用户读取首页
+# @name newFeed
+GET {{base}}/feed?limit=2
+Authorization: Bearer {{newcomer.response.body.token}}
+
+### 查看热门账号资料
+# @name bigProfile
+GET {{base}}/users/user1
+Authorization: Bearer {{newcomer.response.body.token}}
+
+### 查看关注列表与粉丝列表
+# @name followingList
+GET {{base}}/users/user1/following?limit=20
+
+###
+# @name followersList
+GET {{base}}/users/user1/followers?limit=20
+
+### 查看当前登录账号赞过的帖子
+# @name myLikedPosts
+GET {{base}}/me/likes?limit=20
+Authorization: Bearer {{newcomer.response.body.token}}
+
+### 查询不存在的用户名
+# @name noSuchUser
+GET {{base}}/users/nobody_here
+
+### 查看推荐关注
+# @name whoToFollow
+GET {{base}}/suggestions
+Authorization: Bearer {{newcomer.response.body.token}}
+
+### 新用户关注热门账号
+# @name followBig
+POST {{base}}/users/user1/follow
+Authorization: Bearer {{newcomer.response.body.token}}
+
+### 查看读者首页最新帖子
+# @name top
+GET {{base}}/feed?limit=1
+Authorization: Bearer {{login2000.response.body.token}}
+
+### 读者为该帖点赞
+# @name likeTop
+POST {{base}}/posts/{{top.response.body.posts[0].id}}/like
+Authorization: Bearer {{login2000.response.body.token}}
+
+### 匿名查看热门账号的帖子
+# @name bigPosts
+GET {{base}}/users/user1/posts
+
+### 登录后每页查询一条帖子
+# @name bigPage1
+GET {{base}}/users/user1/posts?limit=1
+Authorization: Bearer {{login2000.response.body.token}}
+
+### 查询下一页
+# @name bigPage2
+GET {{base}}/users/user1/posts?limit=1&cursor={{bigPage1.response.body.next_cursor}}
+Authorization: Bearer {{login2000.response.body.token}}
+
+### 读者查看普通账号的最新帖子
+# @name quietTop
+GET {{base}}/users/user16726/posts?limit=1
+Authorization: Bearer {{login2000.response.body.token}}
+
+### 读者为其点赞
+# @name likeQuiet
+POST {{base}}/posts/{{quietTop.response.body.posts[0].id}}/like
+Authorization: Bearer {{login2000.response.body.token}}
+
+### 普通账号收到通知
+# @name told
+GET {{base}}/notifications?limit=1
+Authorization: Bearer {{login16726.response.body.token}}
+
+### 撤销自己的未发布附件，执行前填写实际附件 ID
+# @name discardDraft
+DELETE {{base}}/media/{{draftId}}
+Authorization: Bearer {{alice.response.body.token}}
+
+### 删除自己的帖子，执行前填写实际帖子 ID
+# @name deletePost
+DELETE {{base}}/posts/{{postId}}
+Authorization: Bearer {{alice.response.body.token}}
+
+### 对帖子发表评论
+# @name addComment
+POST {{base}}/posts/{{first.response.body.id}}/comments
+Authorization: Bearer {{bob.response.body.token}}
+Content-Type: application/json
+
+{ "body": "nice post!" }
+
+### 回复已有评论（传入 parent_id）
+# @name replyComment
+POST {{base}}/posts/{{first.response.body.id}}/comments
+Authorization: Bearer {{carol.response.body.token}}
+Content-Type: application/json
+
+{ "body": "agree with you", "parent_id": {{addComment.response.body.id}} }
+
+### 游客查看帖子根评论
+# @name listComments
+GET {{base}}/posts/{{first.response.body.id}}/comments?limit=20
+
+### 游客查看根评论下的回复
+# @name listReplies
+GET {{base}}/comments/{{addComment.response.body.id}}/replies?limit=20
+
+### 删除评论或回复（作者或帖子作者可删）
+# @name deleteComment
+DELETE {{base}}/comments/{{replyComment.response.body.id}}
+Authorization: Bearer {{carol.response.body.token}}

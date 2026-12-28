@@ -1,0 +1,94 @@
+# 在 make demo 的本地环境按顺序发送。每轮更换 suffix，避免覆盖既有账号。
+@base = http://localhost:8080
+@suffix = 01
+@password = local-demo-only-2026
+
+### 1. 三个独立账号，记录响应的 id 和 token
+# @name alice
+POST {{base}}/users
+Content-Type: application/json
+
+{"handle":"club_{{suffix}}","password":"{{password}}"}
+
+### Bob 是始终保留关注的读者
+# @name bob
+POST {{base}}/users
+Content-Type: application/json
+
+{"handle":"bob_{{suffix}}","password":"{{password}}"}
+
+### Carol 用来触发第二次关注和取关
+# @name carol
+POST {{base}}/users
+Content-Type: application/json
+
+{"handle":"carol_{{suffix}}","password":"{{password}}"}
+
+### 2. 一位粉丝，普通作者
+POST {{base}}/users/club_{{suffix}}/follow
+Authorization: Bearer {{bob.response.body.token}}
+
+### 第一帖
+POST {{base}}/posts
+Authorization: Bearer {{alice.response.body.token}}
+Content-Type: application/json
+
+{"body":"社团招新开始了"}
+
+### 第二帖
+POST {{base}}/posts
+Authorization: Bearer {{alice.response.body.token}}
+Content-Type: application/json
+
+{"body":"周五晚七点，礼堂见"}
+
+### 等 make jobs 显示无待办，预热 Bob 的时间线
+GET {{base}}/feed?limit=1
+Authorization: Bearer {{bob.response.body.token}}
+
+### 第三帖，等待 Worker 推送到 timeline:<Bob 的 id>
+POST {{base}}/posts
+Authorization: Bearer {{alice.response.body.token}}
+Content-Type: application/json
+
+{"body":"演出开始"}
+
+### 3. Carol 关注，粉丝数到达演示阈值 2
+POST {{base}}/users/club_{{suffix}}/follow
+Authorization: Bearer {{carol.response.body.token}}
+
+### 等副本追平后让 Bob 读一次，预热 author:posts:<Alice 的 id>
+GET {{base}}/feed?limit=1
+Authorization: Bearer {{bob.response.body.token}}
+
+### 第四帖，只需增量写入作者键
+# @name highlight
+POST {{base}}/posts
+Authorization: Bearer {{alice.response.body.token}}
+Content-Type: application/json
+
+{"body":"今晚的返场片段"}
+
+### 等 Worker 完成后，首页第一条应为返场片段
+GET {{base}}/feed?limit=1
+Authorization: Bearer {{bob.response.body.token}}
+
+### 4. 不要在两次点赞间把通知标为已读
+POST {{base}}/posts/{{highlight.response.body.id}}/like
+Authorization: Bearer {{bob.response.body.token}}
+
+### Carol 点赞
+POST {{base}}/posts/{{highlight.response.body.id}}/like
+Authorization: Bearer {{carol.response.body.token}}
+
+### 等 Worker 完成，找到 kind=like 且 actor_count=2 的一行
+GET {{base}}/notifications
+Authorization: Bearer {{alice.response.body.token}}
+
+### 5. Carol 取关，Alice 恢复普通作者身份
+DELETE {{base}}/users/club_{{suffix}}/follow
+Authorization: Bearer {{carol.response.body.token}}
+
+### Bob 仍能读到返场片段
+GET {{base}}/feed?limit=1
+Authorization: Bearer {{bob.response.body.token}}
