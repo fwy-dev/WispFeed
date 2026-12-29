@@ -115,7 +115,9 @@ jobs:
       - name: 仅发布当前 main，等待健康检查
         env:
           GH_TOKEN: ${{ github.token }}
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST || secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER || 'wispdeploy' }}
+          SSH_HOST_KEY: ${{ vars.SSH_HOST_KEY }}
           DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
         run: bash deploy/actions/publish.sh

@@ -89,7 +89,13 @@ chmod --reference=compose.prod.yml "$stage/next.yml"
 mv "$stage/next.yml" compose.prod.yml
 start_apps
 check_api
-rsync -rt --chmod=D755,F644 --exclude=/index.html "$stage/web/" web/dist/
+rsync -rtp --chmod=D755,F644 --exclude=/index.html "$stage/web/" web/dist/
+# 先以 Nginx 的实际权限读取新入口引用的资源，避免 HTML 正常但脚本返回 403。
+grep -Eq '/assets/[^"]+\.js"' "$stage/web/index.html"
+grep -Eo '/assets/[a-zA-Z0-9_.-]+\.(js|css)|/(favicon\.(ico|svg)|apple-touch-icon\.png)' "$stage/web/index.html" |
+  sort -u | while read -r path; do
+    curl --noproxy '*' -fsS --max-time 10 "http://127.0.0.1:8088$path" | cmp - "$stage/web$path" || exit 1
+  done
 install -m 644 "$stage/web/index.html" web/dist/.index.next
 mv web/dist/.index.next web/dist/index.html
 curl --noproxy '*' -fsS --max-time 6 http://127.0.0.1:8088/ | cmp - "$stage/web/index.html"
