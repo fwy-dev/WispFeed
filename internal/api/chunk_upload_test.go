@@ -138,21 +138,18 @@ func putChunk(t *testing.T, h http.Handler, token, uploadID string, part int, ch
 }
 
 func TestChunkUploadResumeChecksumAndPublish(t *testing.T) {
+	// 不同 Go 版本编码的 PNG 长度可能不同。按实际大小分三片，末片较短。
+	full := makePNG(t)
+	chunkSize := len(full)/3 + 1
+
 	cfg := apitest.New(t, 1000)
-	store := newMultipartTestStorage()
-	cfg.Storage = store
-	cfg.MinChunkSize = 32 // 测试使用小分片，快速覆盖多片续传、校验与合并
+	cfg.Storage = newMultipartTestStorage()
+	cfg.MinChunkSize = chunkSize
 	h := cfg.Router(t.Context())
 
 	alice := signup(t, h, "alice")
 	bob := signup(t, h, "bob")
 
-	// 生成真实 PNG 图片并拆成 3 片（末片长度小于 chunkSize，覆盖不整除场景）
-	full := makePNG(t)
-	if len(full) < 80 {
-		t.Fatalf("PNG 太小，无法分片: %d", len(full))
-	}
-	chunkSize := len(full)/3 + 1
 	c1 := full[0:chunkSize]
 	c2 := full[chunkSize : 2*chunkSize]
 	c3 := full[2*chunkSize:]
