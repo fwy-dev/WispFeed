@@ -1,0 +1,121 @@
+name: WispFeed 测试与发布
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Go 竞态与集成测试
+    if: github.repository != 'fwy-dev/feed_demo' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: feed
+          POSTGRES_PASSWORD: feed
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U feed" --health-interval 3s --health-retries 20
+      redis:
+        image: redis:8-alpine
+        ports: ['6379:6379']
+        options: --health-cmd "redis-cli ping" --health-interval 3s --health-retries 20
+      rabbitmq:
+        image: rabbitmq:3.13-management-alpine
+        env:
+          RABBITMQ_DEFAULT_USER: ci
+          RABBITMQ_DEFAULT_PASS: ci
+        ports: ['5672:5672']
+        options: --health-cmd "rabbitmq-diagnostics -q ping" --health-interval 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+      - name: 检查格式和依赖
+        run: |
+          go mod download
+          go mod verify
+          gofmt -l cmd db internal | tee /tmp/unformatted
+          test ! -s /tmp/unformatted
+          go vet ./...
+      - name: 准备视频和对象存储测试
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          make minio-image
+          docker run -d --rm --env-file .env.minio -p 127.0.0.1:9000:9000 feed-minio:local
+          curl -fsS --retry 20 --retry-delay 1 --retry-all-errors --max-time 5 http://127.0.0.1:9000/minio/health/ready
+      - name: 串行运行共享测试库的测试包
+        env:
+          TEST_MINIO_ENDPOINT: http://127.0.0.1:9000
+          TEST_RABBITMQ_URL: amqp://ci:ci@127.0.0.1:5672/
+        run: |
+          set -a
+          source .env.minio
+          set +a
+          go test -race -p 1 -timeout 20m ./...
+
+  frontend:
+    name: 前端检查、测试与构建
+    if: github.repository != 'fwy-dev/feed_demo' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm run lint
+      - run: npm test -- --run
+      - run: npm run build
+
+  deploy:
+    name: 发布至 ECS
+    needs: [backend, frontend]
+    if: >-
+      github.repository == 'fwy-dev/WispFeed' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name != 'pull_request' &&
+      vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    concurrency:
+      group: wispfeed-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: 打包同一提交的网页、API 和 Worker
+        run: bash deploy/actions/package.sh
+      - name: 仅发布当前 main，等待健康检查
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: bash deploy/actions/publish.sh

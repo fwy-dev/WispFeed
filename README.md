@@ -41,6 +41,7 @@ make ps
 
 ## 代码导览
 
+- [GitHub Actions 自动测试与 ECS 发布](docs/deployment.md)
 - [管理员授权、删帖与封禁、访客日志和端口](docs/admin.md)
 - 请求与数据层　[路由](internal/api/router.go) · [Gin](docs/gin.md) · [GORM](docs/gorm.md) · [业务分层](docs/layers.md) · [数据库迁移](db/migrations)
 - 账号与会话　[密码](docs/auth.md) · [JWT](docs/jwt.md) · [刷新与撤销](docs/sessions.md) · [游客访问](docs/soft-auth.md) · [前端鉴权](docs/web-auth.md) · [个人资料](docs/profile.md)
