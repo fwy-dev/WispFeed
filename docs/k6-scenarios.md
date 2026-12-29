@@ -27,7 +27,7 @@
 | S07 | 热门帖子集中点赞 | [s07_hot_post_likes.js](../deploy/bench/scenarios/s07_hot_post_likes.js) | 单帖高并发点赞行锁竞争与 `like_deltas` → `posts.likes_count` 最终一致性 |
 | S08 | 全业务中文混合读写 | [s08_mixed_workload.js](../deploy/bench/scenarios/s08_mixed_workload.js) | 85% 读（关注流/推荐广场/热榜/通知与私信未读/主页/收件箱）+ 15% 写（已读上报/点赞/发帖/评论/互关私信/关注），自适应在线用户窗口 |
 | S08_LEGACY | 历史配比混合读写对照 | [s08_legacy_mix.js](../deploy/bench/scenarios/s08_legacy_mix.js) | 严格保留旧 `mix.js` 99% 读 / 1% 写配比用于横向对照，修复硬编码规模与 VU 内存占用并补齐内容校验 |
-| S09 | 推荐首页及已读上报 | [s09_recommend_seen.js](../deploy/bench/scenarios/s09_recommend_seen.js) | 验证 `/explore`、`/explore/hot`、`/me/seen` 读写与已读去重持久化可见性 |
+| S09 | 推荐首页及已读上报 | [s09_recommend_seen.js](../deploy/bench/scenarios/s09_recommend_seen.js) | 抽样读取最新 40 条或近期热榜 20 条（`window_only=1`），验证 `/me/seen` 批量上报与回查 |
 | S10 | 私信发送与未读查询 | [s10_direct_messages.js](../deploy/bench/scenarios/s10_direct_messages.js) | 验证互关并发私信、`client_id` 幂等重放、非互关 403 限发保护及未读查询 |
 
 > 后续故障演练扩展规划：**S11** Redis 运行中故障与恢复、**S12** Worker 暂停与恢复。

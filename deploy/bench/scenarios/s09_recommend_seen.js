@@ -26,14 +26,15 @@ export function recommendAndSeen() {
 
   // 1) 读取推荐候选（广场最新或热榜）
   const useHot = Math.random() < 0.4;
-  const listRes = http.get(`${BASE_URL}${useHot ? '/explore/hot' : '/explore'}`, {
+  const path = useHot ? '/explore/hot?limit=20&window_only=1' : '/explore?limit=40';
+  const listRes = http.get(`${BASE_URL}${path}`, {
     headers,
     timeout: TIMEOUT,
     tags: { name: useHot ? '推荐热榜' : '推荐广场' },
   });
   const listBody = parseJSONSafe(listRes);
   const validList = useHot
-    ? { ok: listBody !== null && Array.isArray(listBody.posts) }
+    ? { ok: listBody?.source === 'window' && Array.isArray(listBody.posts) }
     : validateFeedPage(listBody, false);
   recordResult(listRes, {
     '推荐候选接口返回 200': (r) => r.status === 200,

@@ -2,6 +2,8 @@
 
 `GET /explore/likes` 返回累计点赞榜，`GET /explore/hot` 优先返回最近一小时的互动榜。两者都允许游客访问，登录后追加当前访问者的 `liked` 状态。
 
+首页推荐请求 `GET /explore/hot?limit=20&window_only=1`，只使用近期热度。窗口为空或 Redis 不可用时返回 `source=window` 和空列表，避免查询和传输首页不会使用的累计点赞榜。该模式不能同时传入点赞榜游标。发现页省略此参数，保留下表中的降级行为。
+
 ## 为什么点赞榜要传两个值
 
 只按赞数向后翻，条件取小于会跳过同分帖，取小于等于又会重复。用帖子 ID 打破平局，再借助 [0016 的索引](../db/migrations/0016_ranking_indexes.up.sql)做有序查询。

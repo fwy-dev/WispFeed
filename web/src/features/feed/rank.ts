@@ -12,10 +12,38 @@ import {
   videoQuota,
 } from './history'
 
+const latestLimit = 40
+const hotLimit = 20
+const maxExtraPages = 2
+const rrf = { k: 10, latestWeight: 0.6, hotWeight: 0.4 }
+
 export const groupSize = 5
 export const recommendedKey = ['posts', 'recommended'] as const
 
 // 两张榜的分值尺度不同，只融合排名。相同帖子优先保留最新列表的详情。
+function mergeByRank(
+  latest: Post[],
+  hot: Post[],
+  excluded: Set<number>,
+) {
+  const candidates = new Map<number, { post: Post; score: number }>()
+  function add(posts: Post[], weight: number) {
+    posts.forEach((post, i) => {
+      if (excluded.has(post.id)) return
+      const entry = candidates.get(post.id) ?? { post, score: 0 }
+      const position = i + 1
+      entry.score += weight / (rrf.k + position)
+      candidates.set(post.id, entry)
+    })
+  }
+  add(latest, rrf.latestWeight)
+  add(hot, rrf.hotWeight)
+  return [...candidates.values()]
+    .sort((a, b) => b.score - a.score || b.post.id - a.post.id)
+    .map((item) => item.post)
+}
+
+// 每组按目标比例穿插视频，同类型中优先选择不同作者。候选不足时允许补位。
 export function rank(
   latest: Post[],
   hot: Post[],
@@ -23,20 +51,7 @@ export function rank(
   previous: Post[] = [],
   excluded = new Set<number>(),
 ) {
-  const candidates = new Map<number, { post: Post; score: number }>()
-  function add(posts: Post[], weight: number) {
-    posts.forEach((post, i) => {
-      if (excluded.has(post.id)) return
-      const entry = candidates.get(post.id) ?? { post, score: 0 }
-      entry.score += weight / (11 + i)
-      candidates.set(post.id, entry)
-    })
-  }
-  add(latest, 0.6)
-  add(hot, 0.4)
-  const pool = [...candidates.values()]
-    .sort((a, b) => b.score - a.score || b.post.id - a.post.id)
-    .map((item) => item.post)
+  const pool = mergeByRank(latest, hot, excluded)
   const result: Post[] = []
   const tail = previous.slice(
     previous.length - (previous.length % groupSize),
@@ -69,72 +84,113 @@ export type Round = {
   newest: number
 }
 
-// 每轮冻结已读集合和偏好。翻页沿最新流原始游标走，不能用混排后的最后一条倒推。
-export async function loadRound(
-  signal: AbortSignal | undefined,
-  previous?: Round,
-): Promise<Round> {
-  const cursor = previous?.pages.at(-1)?.next_cursor
+function fetchLatest(
+  cursor: number | null | undefined,
+  signal?: AbortSignal,
+) {
+  const page = cursor ? '&cursor=' + cursor : ''
+  return request<Page>(`/explore?limit=${latestLimit}${page}`, {
+    signal,
+  })
+}
+
+// 首屏并行读取，热榜和远端已读失败时仍能展示最新流。
+async function startRound(signal?: AbortSignal) {
   const local = historySnapshot()
-  if (!previous) void flushHistory()
+  void flushHistory()
   const [latest, hot, remote] = await Promise.all([
-    request<Page>(
-      `/explore?limit=40${cursor ? '&cursor=' + cursor : ''}`,
+    fetchLatest(null, signal),
+    request<HotPage>(
+      `/explore/hot?limit=${hotLimit}&window_only=1`,
       { signal },
-    ),
-    previous
-      ? null
-      : request<HotPage>('/explore/hot?limit=20', { signal }, 0).catch(
-          () => null,
-        ),
-    previous || !getSession()
-      ? null
-      : request<{ post_ids: number[] }>(
+      0,
+    ).catch(() => null),
+    getSession()
+      ? request<{ post_ids: number[] }>(
           '/me/seen',
           { signal },
           0,
-        ).catch(() => null),
+        ).catch(() => null)
+      : null,
   ])
-  const seen = new Set(
-    previous?.seen ?? [
-      ...local.filter((r) => r.read || r.watched).map((r) => r.id),
-      ...(remote?.post_ids ?? []),
-    ],
-  )
-  const quota = previous?.quota ?? videoQuota(local)
-  const prior = previous?.pages.flatMap((p) => p.posts) ?? []
-  const used = new Set(prior.map((p) => p.id))
+  const seen = new Set([
+    ...local.filter((r) => r.read || r.watched).map((r) => r.id),
+    ...(remote?.post_ids ?? []),
+  ])
+  return {
+    latest,
+    trending: hot?.source === 'window' ? hot.posts : [],
+    seen,
+    quota: videoQuota(local),
+  }
+}
+
+// 已读密集时最多补两页。翻页始终使用最新流的原始游标。
+async function collectCandidates(
+  latest: Page,
+  trending: Post[],
+  used: Set<number>,
+  seen: Set<number>,
+  signal?: AbortSignal,
+) {
   const fresh = (p: Post) => !used.has(p.id)
-  const history = latest.posts.filter(fresh)
-  const trending =
-    hot?.source === 'window' ? hot.posts.filter(fresh) : []
-  let next = latest.next_cursor
-  // 已读密集时额外找两页，避免一次请求无界向前扫描。
+  const recent = latest.posts.filter(fresh)
   const unread = new Set(
-    [...history, ...trending]
+    [...recent, ...trending]
       .filter((p) => !seen.has(p.id))
       .map((p) => p.id),
   )
-  for (let i = 0; next && unread.size < groupSize && i < 2; i++) {
-    const older = await request<Page>(
-      `/explore?limit=40&cursor=${next}`,
-      { signal },
-    )
+  let next = latest.next_cursor
+  for (
+    let i = 0;
+    next && unread.size < groupSize && i < maxExtraPages;
+    i++
+  ) {
+    const older = await fetchLatest(next, signal)
     for (const p of older.posts.filter(fresh)) {
-      history.push(p)
+      recent.push(p)
       if (!seen.has(p.id)) unread.add(p.id)
     }
     next = older.next_cursor
   }
+  return { recent, next }
+}
+
+// 同一轮追加页面时保留已有顺序、已读集合和视频配额。
+export async function loadRound(
+  signal: AbortSignal | undefined,
+  previous?: Round,
+): Promise<Round> {
+  const { latest, trending, seen, quota } = previous
+    ? {
+        latest: await fetchLatest(
+          previous.pages.at(-1)?.next_cursor,
+          signal,
+        ),
+        trending: [],
+        seen: new Set(previous.seen),
+        quota: previous.quota,
+      }
+    : await startRound(signal)
+
+  const prior = previous?.pages.flatMap((p) => p.posts) ?? []
+  const used = new Set(prior.map((p) => p.id))
+  const { recent, next } = await collectCandidates(
+    latest,
+    trending,
+    used,
+    seen,
+    signal,
+  )
   const sorted = rank(
-    history,
+    recent,
     trending,
     quota,
     prior.filter((p) => !seen.has(p.id)),
     seen,
   )
   const read = new Map(
-    [...history, ...trending]
+    [...recent, ...trending]
       .filter((p) => seen.has(p.id))
       .map((p) => [p.id, p]),
   )

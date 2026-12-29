@@ -46,8 +46,20 @@ func (h *Handler) List(c *gin.Context) {
 	if !ok {
 		return
 	}
+	windowOnly := c.Query("window_only")
+	if windowOnly != "" && windowOnly != "0" && windowOnly != "1" {
+		httpx.Error(c, http.StatusBadRequest, "window_only must be 0 or 1")
+		return
+	}
+	if windowOnly == "1" && fallbackCursor != nil {
+		httpx.Error(c, http.StatusBadRequest, "window_only cannot be used with a likes cursor")
+		return
+	}
 	ctx := c.Request.Context()
-	page, err := h.service.List(ctx, users.ID(ctx), asOf, offset, limit, fallbackCursor)
+	page, err := h.service.List(ctx, users.ID(ctx), Query{
+		AsOf: asOf, Offset: offset, Limit: limit,
+		FallbackCursor: fallbackCursor, WindowOnly: windowOnly == "1",
+	})
 	if err != nil {
 		httpx.ServerError(c, err)
 		return

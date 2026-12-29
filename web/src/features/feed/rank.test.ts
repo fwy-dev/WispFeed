@@ -150,6 +150,10 @@ test('翻页沿最新榜游标前进，冻结本轮已读，排除热榜重复�
   })
   vi.stubGlobal('fetch', fetch)
   const first = await loadRound(undefined)
+  expect(fetch).toHaveBeenCalledWith(
+    '/api/explore/hot?limit=20&window_only=1',
+    expect.anything(),
+  )
   expect(first.pages[0].next_cursor).toBe(8)
   expect(first.seen).toEqual([10, 9])
   expect(first.pages[0].posts.map((p) => p.id)).toEqual([8, 7, 10, 9])

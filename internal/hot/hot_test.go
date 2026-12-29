@@ -115,11 +115,21 @@ func TestLikesDualCursorAndHotRoutes(t *testing.T) {
 		"/explore/likes?limit=0",
 		"/explore/hot?offset=-1",
 		"/explore/hot?as_of=-5",
+		"/explore/hot?window_only=2",
+		"/explore/hot?window_only=1&cursor_likes=2&cursor_id=5",
 	} {
 		req("GET", bad, "", "", 400)
 	}
 
-	// 无近期互动时，热榜优雅降级到点赞榜双字段游标
+	// 首页只请求近期热度，发现页仍可回退至累计点赞榜。
+	var window hot.Page
+	if err := json.Unmarshal(req("GET", "/explore/hot?limit=2&window_only=1", "", "", 200).Body.Bytes(), &window); err != nil {
+		t.Fatal(err)
+	}
+	if window.Source != "window" || window.Posts == nil || len(window.Posts) != 0 || window.HasMore {
+		t.Fatalf("无近期互动时首页应得到空热榜: %+v", window)
+	}
+
 	var fallback hot.Page
 	json.Unmarshal(req("GET", "/explore/hot?limit=2", "", "", 200).Body.Bytes(), &fallback)
 	if fallback.Source != "fallback" || len(fallback.Posts) != 2 || fallback.Posts[0].ID != 2 || fallback.Posts[1].ID != 5 || fallback.NextCursor == nil {
@@ -163,7 +173,7 @@ func TestLikesDualCursorAndHotRoutes(t *testing.T) {
 
 	// 请求热榜第 1 页（limit=2），以 carol 身份访问以校验个性化 liked 字段
 	var hp1 hot.Page
-	wHot := req("GET", "/explore/hot?limit=2", carol, "", 200)
+	wHot := req("GET", "/explore/hot?limit=2&window_only=1", carol, "", 200)
 	if wHot.Header().Get("Vary") != "Authorization" {
 		t.Fatal("/explore/hot 缺少 Vary: Authorization")
 	}
@@ -213,9 +223,17 @@ func TestExpiredHotPageNeverRestartsRanking(t *testing.T) {
 	}
 	for _, source := range []*hot.Store{store, hot.NewStore(nil)} {
 		// 无需 PostReader。若此处重新生成快照或切换到点赞榜，测试将失败。
-		page, err := hot.NewService(source, nil).List(ctx, 0, now.Unix(), 1, 1, nil)
+		page, err := hot.NewService(source, nil).List(ctx, 0, hot.Query{AsOf: now.Unix(), Offset: 1, Limit: 1})
 		if err != nil || page.Source != "window" || page.HasMore || len(page.Posts) != 0 {
 			t.Fatalf("next page=%+v, err=%v", page, err)
 		}
+	}
+}
+
+func TestWindowOnlyDoesNotQueryLikesWhenRedisUnavailable(t *testing.T) {
+	// 不提供帖子仓库，任何回退查询都会使测试失败。
+	page, err := hot.NewService(hot.NewStore(nil), nil).List(t.Context(), 0, hot.Query{WindowOnly: true})
+	if err != nil || page.Source != "window" || len(page.Posts) != 0 {
+		t.Fatalf("page=%+v, err=%v", page, err)
 	}
 }

@@ -18,7 +18,7 @@
 
 ## 游客浏览与退出体验
 
-- 未登录访问 `/` 直接进入全站最新流 [Explore.tsx](../web/src/features/feed/Explore.tsx)，侧栏展示热门账号推荐与登录/注册入口；也可直接访问 `/explore` 与 `/u/:handle`。
+- 未登录访问 `/` 默认进入[首页推荐](recommendation.md)，侧栏展示热门账号推荐与登录/注册入口；也可直接访问 `/explore` 与 `/u/:handle`。
 - 游客点击点赞、关注或访问 `/notifications` 时自动跳转 `/welcome?next=...`，登录或注册成功后跳回原页面。
 - [Settings.tsx](../web/src/components/Settings.tsx) 提供单端退出（`POST /api/logout`）与全端退出（`POST /api/logout/all`）。
 
