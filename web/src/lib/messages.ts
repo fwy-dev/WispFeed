@@ -55,6 +55,8 @@ const messages = new Map<string, string>([
     'post request id reused',
     '这次发布的内容与上次不同，请先到个人主页确认是否已发布。',
   ],
+  ['target missing or protected', '目标不存在或受保护，请刷新列表。'],
+  ['admin required', '此页面仅限管理员访问。'],
   ['no such post', '该动态不存在或已删除。'],
   ['a comment needs 1 to 280 characters', '请输入 1 至 280 字的评论。'],
   ['no such comment', '该评论不存在或已删除。'],

@@ -31,6 +31,7 @@ export {
 
 // 接口响应的数据类型
 export type Me = {
+  is_admin?: boolean
   id: number
   handle: string
   bio?: string

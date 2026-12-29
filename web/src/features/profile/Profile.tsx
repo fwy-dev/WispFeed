@@ -5,6 +5,7 @@ import {
 } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
+import { AdminLink } from '../admin/AdminLink'
 import { Settings } from '../../components/Settings'
 import { Avatar } from '../../components/ui/Avatar'
 import { More } from '../../components/ui/More'
@@ -194,6 +195,7 @@ export function Profile() {
             />
           )}
         </div>
+        {mine && <AdminLink />}
         {p?.bio && (
           <p className="mt-4 whitespace-pre-wrap wrap-anywhere text-sm">
             {p.bio}

@@ -1,4 +1,5 @@
 import { createBrowserRouter } from 'react-router'
+import { Admin } from './features/admin/Admin'
 import { Layout } from './components/Layout'
 import { NotFound } from './components/ui/Notice'
 import { RequireAuth } from './features/auth/RequireAuth'
@@ -21,6 +22,14 @@ export const router = createBrowserRouter([
     Component: Layout,
     children: [
       { index: true, Component: Home },
+      {
+        path: 'admin',
+        element: (
+          <RequireAuth>
+            <Admin />
+          </RequireAuth>
+        ),
+      },
       { path: 'explore', Component: Explore },
       { path: 'shorts', Component: Shorts },
       { path: 'u/:handle', Component: Profile },
