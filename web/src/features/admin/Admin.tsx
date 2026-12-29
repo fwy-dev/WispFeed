@@ -11,6 +11,7 @@ import { ApiError, request, useSession, type Post } from '../../lib/api'
 import { errorText } from '../../lib/messages'
 import { toast } from '../../lib/toast'
 import { PostMedia } from '../feed/PostMedia'
+import { AdminGate } from './AdminShell'
 
 const tabs = { posts: '动态', comments: '评论与回复', users: '用户' }
 type Tab = keyof typeof tabs
@@ -193,6 +194,9 @@ function Listing({ tab }: { tab: Tab }) {
     },
     onError: (err) => {
       toast(errorText(err, '操作失败，请稍后重试。'))
+      if (err instanceof ApiError && err.status === 403) {
+        void client.invalidateQueries({ queryKey: ['me'] })
+      }
       if (err instanceof ApiError && [403, 404].includes(err.status))
         void query.refetch()
     },
@@ -304,15 +308,16 @@ function Listing({ tab }: { tab: Tab }) {
   )
 }
 
-export function Admin() {
+export function AdminContent() {
   const session = useSession()
   const [tab, setTab] = useState<Tab>('posts')
+
   return (
-    <>
+    <div className="mx-auto max-w-3xl border-x border-line">
       <header className="bar">
         <h1 className="flex items-center gap-2">
           <ShieldCheck aria-hidden size={20} />
-          管理后台
+          内容与用户管理
         </h1>
         <div className="mt-3 flex gap-1">
           {(Object.keys(tabs) as Tab[]).map((key) => (
@@ -328,6 +333,14 @@ export function Admin() {
         </div>
       </header>
       <Listing tab={tab} key={`${session?.handle}:${tab}`} />
-    </>
+    </div>
+  )
+}
+
+export function Admin() {
+  return (
+    <AdminGate>
+      <AdminContent />
+    </AdminGate>
   )
 }

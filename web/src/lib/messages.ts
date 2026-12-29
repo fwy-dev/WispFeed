@@ -57,6 +57,18 @@ const messages = new Map<string, string>([
   ],
   ['target missing or protected', '目标不存在或受保护，请刷新列表。'],
   ['admin required', '此页面仅限管理员访问。'],
+  [
+    'ops tools disabled',
+    '当前环境已关闭 Seed / k6 运维开关（OPS_TOOLS_ENABLED）。',
+  ],
+  [
+    'ops runner not configured',
+    '当前环境尚未配置运维执行器（OPS_RUNNER_URL）。',
+  ],
+  [
+    'ops runner unavailable',
+    '无法连接内部运维执行器，请检查 ops 容器状态。',
+  ],
   ['no such post', '该动态不存在或已删除。'],
   ['a comment needs 1 to 280 characters', '请输入 1 至 280 字的评论。'],
   ['no such comment', '该评论不存在或已删除。'],

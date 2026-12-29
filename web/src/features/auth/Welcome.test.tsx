@@ -26,6 +26,7 @@ function show(initial = '/welcome') {
       <MemoryRouter initialEntries={[initial]}>
         <Routes>
           <Route path="/welcome" element={<Welcome />} />
+          <Route path="/admin" element={<p>管理后台入口</p>} />
           <Route path="/" element={<p>首页</p>} />
           <Route path="/u/:handle" element={<p>个人主页</p>} />
         </Routes>
@@ -143,4 +144,10 @@ test('guest can continue browsing or is sent to sign in on like', async () => {
     })
   })
   await screen.findByText('public note')
+})
+
+test('welcome redirects admin target to admin login page', async () => {
+  show('/welcome?next=%2Fadmin')
+  await screen.findByText('管理后台入口')
+  expect(screen.queryByText('登录账号')).toBeNull()
 })

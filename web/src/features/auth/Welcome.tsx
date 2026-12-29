@@ -18,6 +18,14 @@ function safeNext(raw: string | null) {
   return raw
 }
 
+function isAdminPath(path: string) {
+  return (
+    path === '/admin' ||
+    path.startsWith('/admin?') ||
+    path.startsWith('/admin/')
+  )
+}
+
 export function Welcome() {
   const session = useSession()
   const navigate = useNavigate()
@@ -30,6 +38,9 @@ export function Welcome() {
   const [problem, setProblem] = useState('')
 
   if (session) {
+    return <Navigate to={target} replace />
+  }
+  if (isAdminPath(target)) {
     return <Navigate to={target} replace />
   }
 

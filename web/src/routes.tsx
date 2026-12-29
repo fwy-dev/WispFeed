@@ -1,5 +1,4 @@
 import { createBrowserRouter } from 'react-router'
-import { Admin } from './features/admin/Admin'
 import { Layout } from './components/Layout'
 import { NotFound } from './components/ui/Notice'
 import { RequireAuth } from './features/auth/RequireAuth'
@@ -19,17 +18,46 @@ export const router = createBrowserRouter([
     Component: Welcome,
   },
   {
+    path: '/admin',
+    lazy: async () => ({
+      Component: (await import('./features/admin/AdminShell'))
+        .AdminShell,
+    }),
+    children: [
+      {
+        index: true,
+        lazy: async () => ({
+          Component: (await import('./features/admin/Admin'))
+            .AdminContent,
+        }),
+      },
+      {
+        path: 'monitoring',
+        lazy: async () => ({
+          Component: (await import('./features/admin/MonitoringPage'))
+            .MonitoringPage,
+        }),
+      },
+      {
+        path: 'seed',
+        lazy: async () => ({
+          Component: (await import('./features/admin/SeedPage'))
+            .SeedPage,
+        }),
+      },
+      {
+        path: 'bench',
+        lazy: async () => ({
+          Component: (await import('./features/admin/BenchPage'))
+            .BenchPage,
+        }),
+      },
+    ],
+  },
+  {
     Component: Layout,
     children: [
       { index: true, Component: Home },
-      {
-        path: 'admin',
-        element: (
-          <RequireAuth>
-            <Admin />
-          </RequireAuth>
-        ),
-      },
       { path: 'explore', Component: Explore },
       { path: 'shorts', Component: Shorts },
       { path: 'u/:handle', Component: Profile },

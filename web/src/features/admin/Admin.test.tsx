@@ -10,23 +10,17 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, expect, test, vi } from 'vitest'
 import { Admin } from './Admin'
 import { AdminLink } from './AdminLink'
-import { clearSession, setSession } from '../../lib/api'
+import { clearSession, getSession, setSession } from '../../lib/api'
 
 afterEach(() => {
   cleanup()
   clearSession()
+  localStorage.clear()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
 
-function mount() {
-  setSession({
-    handle: 'alice',
-    token: 'jwt',
-    refresh_token: 'refresh',
-    expires_at: '2099-01-01',
-    refresh_expires_at: '2099-01-08',
-  })
+function renderAdmin() {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter>
@@ -37,20 +31,140 @@ function mount() {
   )
 }
 
+function mount() {
+  setSession({
+    handle: 'alice',
+    token: 'jwt',
+    refresh_token: 'refresh',
+    expires_at: '2099-01-01',
+    refresh_expires_at: '2099-01-08',
+  })
+  renderAdmin()
+}
+
 const click = async (name: string) =>
   fireEvent.click(await screen.findByRole('button', { name }))
 const base = { id: 2, handle: 'reader', created_at: '2026-01-01' }
 
-test('普通账号没有管理入口，直接访问显示无权限', async () => {
-  vi.stubGlobal('fetch', async (path: string) =>
-    path === '/api/me'
-      ? Response.json({ handle: 'alice' })
-      : new Response(null, { status: 403 }),
-  )
+test('普通账号没有管理入口，直接访问显示无权限且可切换管理员登录', async () => {
+  const calls: string[] = []
+  vi.stubGlobal('fetch', async (path: string, init?: RequestInit) => {
+    calls.push(`${init?.method ?? 'GET'} ${path}`)
+    if (path === '/api/me') {
+      const auth = new Headers(init?.headers).get('Authorization')
+      return auth === 'Bearer admin-jwt'
+        ? Response.json({ handle: 'boss', is_admin: true })
+        : Response.json({ handle: 'alice' })
+    }
+    if (path === '/api/admin/login') {
+      const body = JSON.parse(String(init?.body)) as { handle: string }
+      if (body.handle !== 'boss') {
+        return Response.json(
+          { error: 'admin required' },
+          { status: 403 },
+        )
+      }
+      return Response.json({
+        id: 1,
+        handle: 'boss',
+        is_admin: true,
+        token: 'admin-jwt',
+        expires_at: '2099-01-01T00:00:00Z',
+        refresh_token: 'admin-refresh',
+        refresh_expires_at: '2099-01-08T00:00:00Z',
+      })
+    }
+    if (path === '/api/logout') {
+      return new Response(null, { status: 204 })
+    }
+    if (path.startsWith('/api/admin/posts')) {
+      return Response.json({ posts: [], next_cursor: null })
+    }
+    return new Response(null, { status: 403 })
+  })
   mount()
   await screen.findByText('此页面仅限管理员访问')
   expect(screen.queryByRole('link', { name: '管理后台' })).toBeNull()
   expect(screen.queryByText('删除动态')).toBeNull()
+  expect(screen.queryByRole('button', { name: '动态' })).toBeNull()
+  expect(calls.some((c) => c.includes('/api/admin/posts'))).toBe(false)
+
+  // 用普通账号尝试登录后台会被拒绝
+  fireEvent.change(screen.getByLabelText('用户名'), {
+    target: { value: 'alice' },
+  })
+  fireEvent.change(screen.getByLabelText('密码'), {
+    target: { value: 'user-pass' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: '登录管理后台' }))
+  await screen.findByText('该账号不是管理员，无法登录管理后台。')
+  expect(getSession()?.handle).toBe('alice')
+
+  // 用管理员账号登录后台后切换会话并撤销旧会话
+  fireEvent.change(screen.getByLabelText('用户名'), {
+    target: { value: 'boss' },
+  })
+  fireEvent.change(screen.getByLabelText('密码'), {
+    target: { value: 'admin-pass' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: '登录管理后台' }))
+  await screen.findByText('本页暂无记录')
+  expect(getSession()?.handle).toBe('boss')
+  await waitFor(() => expect(calls).toContain('POST /api/logout'))
+})
+
+test('未登录访问管理后台只能登录管理员，普通用户被拒绝且不写入会话', async () => {
+  vi.stubGlobal('fetch', async (path: string, init?: RequestInit) => {
+    if (path === '/api/admin/login') {
+      const body = JSON.parse(String(init?.body)) as { handle: string }
+      if (body.handle === 'reader') {
+        return Response.json(
+          { error: 'admin required' },
+          { status: 403 },
+        )
+      }
+      return Response.json({
+        id: 1,
+        handle: 'boss',
+        is_admin: true,
+        token: 'admin-jwt',
+        expires_at: '2099-01-01T00:00:00Z',
+        refresh_token: 'admin-refresh',
+        refresh_expires_at: '2099-01-08T00:00:00Z',
+      })
+    }
+    if (path === '/api/me') {
+      return Response.json({ handle: 'boss', is_admin: true })
+    }
+    if (path.startsWith('/api/admin/posts')) {
+      return Response.json({ posts: [], next_cursor: null })
+    }
+    return new Response(null, { status: 404 })
+  })
+
+  renderAdmin()
+  await screen.findByText('管理员登录')
+  expect(screen.queryByRole('button', { name: '注册' })).toBeNull()
+
+  fireEvent.change(screen.getByLabelText('用户名'), {
+    target: { value: 'reader' },
+  })
+  fireEvent.change(screen.getByLabelText('密码'), {
+    target: { value: 'reader-pass' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: '登录管理后台' }))
+  await screen.findByText('该账号不是管理员，无法登录管理后台。')
+  expect(getSession()).toBeNull()
+
+  fireEvent.change(screen.getByLabelText('用户名'), {
+    target: { value: 'boss' },
+  })
+  fireEvent.change(screen.getByLabelText('密码'), {
+    target: { value: 'boss-pass' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: '登录管理后台' }))
+  await screen.findByText('本页暂无记录')
+  expect(getSession()?.handle).toBe('boss')
 })
 
 test('取消删除不写入，管理员能删除回复，按用户名查找并封禁或解封', async () => {
@@ -64,6 +178,9 @@ test('取消删除不写入，管理员能删除回复，按用户名查找并�
   const urls: string[] = []
   vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
     urls.push(path)
+    if (path === '/api/admin/session-cookie') {
+      return new Response(null, { status: 204 })
+    }
     if (init.method) {
       writes.push(init.method + ' ' + path)
       if (path.endsWith('/ban')) banned = init.method === 'PUT'

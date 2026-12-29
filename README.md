@@ -71,6 +71,8 @@ npm run build
 
 ## 隔离压测
 
+[管理与运维台](docs/admin.md)提供系统监控、Seed 造数和 k6 压测三个独立页面。执行操作需要单独接入隔离环境，默认禁用。
+
 ```bash
 make bench-up
 make bench-check

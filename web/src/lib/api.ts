@@ -156,6 +156,7 @@ function isPublicAuthPost(path: string, method?: string) {
   return (
     m === 'POST' &&
     (path === '/login' ||
+      path === '/admin/login' ||
       path === '/users' ||
       path === '/refresh' ||
       path === '/logout')
