@@ -27,6 +27,7 @@ var (
 )
 
 type Account struct {
+	IsAdmin   bool   `json:"is_admin,omitempty"`
 	Handle    string `json:"handle"`
 	ID        int64  `json:"id"`
 	Bio       string `json:"bio,omitempty"`

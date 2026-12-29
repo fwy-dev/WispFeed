@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/fwy-dev/WispFeed/internal/admin"
 	"github.com/fwy-dev/WispFeed/internal/auth"
 	"github.com/fwy-dev/WispFeed/internal/comments"
 	"github.com/fwy-dev/WispFeed/internal/feed"
@@ -145,9 +146,21 @@ func (cfg Config) Router(ctx context.Context) http.Handler {
 	byUser := func(r *http.Request) string { return strconv.FormatInt(users.ID(r.Context()), 10) }
 	signed := r.Group("", u.Auth, ratelimit.Limit(cfg.PerUser, byUser))
 	signed.POST("/logout/all", u.LogoutAll)
+	moderation := admin.New(cfg.DB, userService, postService, commentService)
+	management := signed.Group("/admin", moderation.RequireAdmin)
+	get(management, "/posts", p.Explore)
+	get(management, "/comments", moderation.Comments)
+	get(management, "/users", moderation.Users)
+	management.DELETE("/posts/:id", moderation.DeletePost)
+	management.DELETE("/comments/:id", moderation.DeleteComment)
+	management.PUT("/users/:id/ban", moderation.Ban)
+	management.DELETE("/users/:id/ban", moderation.Unban)
+
+	// 普通读取继续本地验签。封禁提交后，旧令牌不能继续写入或发送私信。
+	signed.Use(moderation.CheckWrites)
 	get(signed, "/me", u.Me)
 	get(signed, "/me/likes", p.Liked)
-	// 浏览记录只写 Redis，不触发主库读写粘滞。
+	// 浏览记录写入 Redis，账号状态检查不会触发主库读写粘滞。
 	seen := &feed.Seen{DB: cfg.DB, Redis: cfg.Redis}
 	get(signed, "/me/seen", seen.List)
 	signed.POST("/me/seen", seen.Record)

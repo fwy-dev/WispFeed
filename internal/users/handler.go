@@ -178,6 +178,7 @@ func ID(ctx context.Context) int64 {
 }
 
 func (h *Handler) Me(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
 	ctx := c.Request.Context()
 	account, err := h.service.Me(ctx, ID(ctx))
 	if err != nil {

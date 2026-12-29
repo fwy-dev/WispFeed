@@ -12,6 +12,7 @@ type User struct {
 	ID           int64
 	Handle       string
 	PasswordHash string  `json:"-"`
+	IsAdmin      bool    `json:"-"`
 	Status       Status  `gorm:"default:active"`
 	Bio          string  `gorm:"default:''"`
 	AvatarKey    *string `json:"-"`

@@ -162,7 +162,8 @@ func (r *repository) RevokeAllSessions(ctx context.Context, userID int64, now ti
 // 更新账号状态；封禁时在同一事务内撤销全部活跃会话。
 func (r *repository) SetStatus(ctx context.Context, userID int64, status Status, now time.Time) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		res := tx.Model(&User{}).Where("id = ?", userID).Update("status", status)
+		// 将管理员保护与状态更新放在同一条语句中，避免并发提权后误封。
+		res := tx.Model(&User{}).Where("id = ? AND NOT is_admin", userID).Update("status", status)
 		if res.Error != nil {
 			return res.Error
 		}
@@ -191,7 +192,7 @@ func (r *repository) ByHandle(ctx context.Context, handle string) (int64, error)
 // 始终从主库读取账号
 func (r *repository) Account(ctx context.Context, id int64) (Account, error) {
 	var user User
-	err := r.db.WithContext(ctx).Select("id", "handle", "bio", "avatar_key").Take(&user, id).Error
+	err := r.db.WithContext(ctx).Select("id", "handle", "bio", "avatar_key", "is_admin").Take(&user, id).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return Account{}, ErrNotFound
 	}
@@ -204,6 +205,7 @@ func accountFromUser(u User) Account {
 		avatarKey = *u.AvatarKey
 	}
 	return Account{
+		IsAdmin:   u.IsAdmin,
 		Handle:    u.Handle,
 		ID:        u.ID,
 		Bio:       u.Bio,
