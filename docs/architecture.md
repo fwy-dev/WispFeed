@@ -67,5 +67,5 @@ flowchart LR
 | [Worker](../cmd/worker/main.go) | 管理端口 9101。`jobs` 为基础任务队列，RabbitMQ 是可选路径。媒体清理和视频处理留在本地 |
 | [缓存](cache.md) | Redis 运行时读失败，时间线和共享实体可查库。Pub/Sub 与失效操作可能失败，TTL 限制正常情况下的陈旧时间。并发回填仍有短窗口 |
 | [异步](mq-reliability.md) | 超时、崩溃与重投都可能导致重复执行。数据库唯一约束与 ZSET 成员去重保护最终状态，实时提示仍可能重复 |
-| [会话](sessions.md) | JWT 有效期 15 分钟，刷新会话滑动续期 7 天。登出、封禁和改密可撤销刷新会话，已签发的访问令牌可能持续有效至到期 |
-| [数据库迁移](../db/migrations) | 当前至 `0020`。加外键表时同步检查 [testdb](../internal/platform/testdb/testdb.go) 和 [造数命令](../cmd/seed/main.go) 的清表清单 |
+| [会话](sessions.md) | JWT 有效期 15 分钟，刷新会话滑动续期 7 天。登出、封禁和改密可撤销刷新会话，[封禁](admin.md)期间额外拦截新业务写入，普通读取仍可使用到期前的访问令牌 |
+| [数据库迁移](../db/migrations) | 当前至 `0024`。加外键表时同步检查 [testdb](../internal/platform/testdb/testdb.go) 和 [造数命令](../cmd/seed/main.go) 的清表清单 |

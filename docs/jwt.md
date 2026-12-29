@@ -41,7 +41,7 @@ unset password body token
 
 - `make .env.jwt` 用 OpenSSL 生成 32 字节随机数并以十六进制写入本机文件，已有文件会保留。Compose 的 API 实例共享该文件。直接运行二进制时需提供环境变量 `JWT_SECRET`。密钥缺失或少于 32 字节，API 会在迁移前停止启动。更换密钥会让原 JWT 无法通过新密钥验签。参阅 [RFC 7518 §3.2](https://www.rfc-editor.org/rfc/rfc7518.html#section-3.2) 和 [Go JWT 的算法限制](https://pkg.go.dev/github.com/golang-jwt/jwt/v5#WithValidMethods)。
 - [0014 迁移](../db/migrations/0014_password_only.up.sql)删除旧密钥摘要。已有密码的账号仍能登录。原先只有密钥的账号用 `!` 标记为未设置密码，该标记无法通过 bcrypt 校验。账号名、帖子和关系都保留，没有设置通用密码。升级前先备份数据库，回退脚本无法找回摘要。
-- 截至 5.2 只实现了访问令牌。当前版本已实现[刷新与撤销](sessions.md)和[浏览器自动续期](web-auth.md)。封禁阻止后续登录和刷新，已发出的访问令牌仍可能持续有效到期。
+- 截至 5.2 只实现了访问令牌。当前版本已实现[刷新与撤销](sessions.md)和[浏览器自动续期](web-auth.md)。封禁阻止后续登录、刷新及业务写入，已有令牌可用于普通读取直至到期。详见[管理员权限](admin.md)。
 - 同一次校验只采样一次时钟。允许签发时间 `iat` 比验证端最多快 2 秒，令牌时长必须大于 0 且不超过 15 分钟。到达 `exp` 当刻即失效，如果带有 `nbf`，未到生效时间仍拒绝。`TestIssuedAtSkew` 使用固定时钟复现边界。
 
 ## 测试和本地造数
