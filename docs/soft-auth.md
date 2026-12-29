@@ -15,7 +15,7 @@
 | --- | --- | --- |
 | `GET /explore` | 全站最新帖子与媒体附件，支持游标分页，`liked: false` | 同样分页结果，返回当前用户真实的 `liked` 状态（并遵循写后读主库） |
 | `GET /posts/:id` | 单条帖子详情与附件，`liked: false` | 返回当前用户真实的 `liked` 状态 |
-| `GET /suggestions` | 粉丝数最高的前 3 个公开账号 | 排除自己和已关注账号后的个性化推荐 |
+| `GET /suggestions` | 仅推荐正常账号，按粉丝数降序、同分按用户 ID 升序取前 3 位 | 先排除自己和已关注账号，再按相同规则取前 3 位 |
 | `GET /users/:handle` | 公开资料与统计，`followed_by_me: false` | 返回当前用户真实的 `followed_by_me` 状态 |
 | `GET /users/:handle/posts` | 作者帖子分页与附件，`liked: false` | 返回当前用户真实的 `liked` 状态 |
 

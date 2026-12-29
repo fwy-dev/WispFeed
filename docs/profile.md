@@ -17,8 +17,14 @@
 2. **旧头像清理**：上传新头像或移除头像时，在 PostgreSQL 事务内把旧的 `avatar_key` 入队到现有的 `media.remove` 任务由 Worker 删除，同时 `GET /avatars/:user/:file` 会校验当前绑定状态，旧链接立即返回 404。
 3. **跨视图透传**：`avatar_url` 透传至 `GET /me`、个人主页、推荐关注、关注流、探索流和评论/回复列表。
 
+## 推荐关注
+
+[`GET /suggestions`](../internal/users/repository.go) 排除封禁账号、本人及已关注的用户后，按粉丝数从多到少返回最多 3 人。粉丝数相同时，用户 ID 较小的优先。游客只过滤封禁账号。
+
+[迁移 0023](../db/migrations/0023_suggestion_order.up.sql) 将原粉丝数索引替换为与排序一致的联合索引。用 `make explain Q=suggest U=42` 检查查询计划，将 42 替换为本地测试用户 ID。验证补位时，让该用户关注前 50 名，确认仍能返回后续符合条件的账号。
+
 ## 运行测试
 
 ```bash
-go test -race -p 1 ./internal/api -run '^TestProfileEditRenameAndAvatar$'
+go test -race -p 1 ./internal/api -run '^Test(ProfileEditRenameAndAvatar|SuggestionsFilterBeforeLimit)$'
 ```

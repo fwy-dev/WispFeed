@@ -321,16 +321,17 @@ func (r *repository) IsFollowingHandle(ctx context.Context, viewer int64, handle
 func (r *repository) Suggestions(ctx context.Context, me int64) ([]Suggestion, error) {
 	list := []Suggestion{}
 	err := r.reads.For(ctx, me).WithContext(ctx).Raw(`
-		select handle,
-			case when avatar_key is not null and avatar_key <> '' then '/' || avatar_key else '' end as avatar_url,
-			followers_count as followers
-		from (select id, handle, avatar_key, followers_count from users
-			order by followers_count desc limit 50) top
-		where id <> ?
-		  and (? = 0 or not exists (
-			select 1 from follows where follower_id = ? and followee_id = top.id))
-		order by followers_count desc
-		limit 3`, me, me, me).Scan(&list).Error
+		select u.handle,
+		    case when u.avatar_key is not null and u.avatar_key <> '' then '/' || u.avatar_key else '' end as avatar_url,
+		    u.followers_count as followers
+		from users u
+		where u.status = 'active' and u.id <> ?
+		  and not exists (
+		      select 1 from follows f
+		      where f.follower_id = ? and f.followee_id = u.id
+		  )
+		order by u.followers_count desc, u.id asc
+		limit 3`, me, me).Scan(&list).Error
 	return list, err
 }
 
