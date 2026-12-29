@@ -92,7 +92,9 @@ export async function uploadChunked(
     }
   }
   if (uploadedBytes > 0) {
-    progress(Math.min(99, Math.floor((uploadedBytes * 100) / file.size)))
+    progress(
+      Math.min(99, Math.floor((uploadedBytes * 100) / file.size)),
+    )
   }
 
   for (let part = 1; part <= session.total_chunks; part++) {
@@ -112,7 +114,9 @@ export async function uploadChunked(
       body: slice,
     })
     uploadedBytes += end - start
-    progress(Math.min(99, Math.floor((uploadedBytes * 100) / file.size)))
+    progress(
+      Math.min(99, Math.floor((uploadedBytes * 100) / file.size)),
+    )
   }
 
   signal.throwIfAborted()
@@ -180,14 +184,17 @@ function sendUpload(
   })
 }
 
-// 超过 5 MiB 自动切换分片断点续传；小文件保持单次 XHR 上传并支持 401 自动续期重试。
+// 分片需要 Web Crypto。浏览器不支持时直接上传整文件，避免会话创建后切换协议。
 export async function upload(
   file: File,
   signal: AbortSignal,
   progress: (percent: number) => void,
 ): Promise<number> {
   signal.throwIfAborted()
-  if (file.size > CHUNK_SIZE) {
+  if (
+    file.size > CHUNK_SIZE &&
+    typeof globalThis.crypto?.subtle?.digest === 'function'
+  ) {
     return uploadChunked(file, signal, progress)
   }
   const owner = getSession()
@@ -197,7 +204,11 @@ export async function upload(
   try {
     mediaID = await sendUpload(file, token, signal, progress)
   } catch (error) {
-    if (!(error instanceof ApiError) || error.status !== 401 || !token) {
+    if (
+      !(error instanceof ApiError) ||
+      error.status !== 401 ||
+      !token
+    ) {
       throw error
     }
     assertAccount(owner)

@@ -18,7 +18,9 @@ API 默认多实例部署在 Nginx 之后。分片直接通过 MinIO `NewMultipa
 
 ## 前端自动切换
 
-[upload.ts](../web/src/lib/upload.ts) 对大于 5 MiB 的文件自动走分片上传链路：使用 Web Crypto 计算整文件与每片 SHA-256，支持断点续传跳过已传分片、401 自动刷新 JWT 重试和实时进度条展示；小于等于 5 MiB 的文件沿用单次 XHR 上传。
+[upload.ts](../web/src/lib/upload.ts) 在发起请求前选择上传方式。大于 5 MiB 且浏览器支持 `crypto.subtle.digest` 时，计算整文件和每片的 SHA-256，续传时跳过已上传的分片。其余情况通过 `POST /media/upload` 一次上传整个文件。两条路径均支持进度展示和登录续期。
+
+公网应使用 HTTPS。通过公网 HTTP 访问时，浏览器通常不提供 Web Crypto，此时大文件上传中断后需要从头重传。已开始的分片上传遇到错误时不会自动改用整文件上传，避免重复创建附件。
 
 ## 运行测试
 

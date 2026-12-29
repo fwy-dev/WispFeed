@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { clearSession, getSession, setSession } from './api'
-import { sha256Hex, upload, uploadChunked } from './upload'
+import { CHUNK_SIZE, sha256Hex, upload, uploadChunked } from './upload'
 
 afterEach(() => {
   clearSession()
@@ -51,7 +51,10 @@ test('uploadChunked resumes existing parts, verifies per-chunk SHA-256 and compl
       return Response.json({ part_number: part, etag: `etag-${part}` })
     }
     if (url === '/api/uploads/u-123/complete') {
-      return Response.json({ media_id: 77, status: 'ready' }, { status: 201 })
+      return Response.json(
+        { media_id: 77, status: 'ready' },
+        { status: 201 },
+      )
     }
     return new Response(null, { status: 404 })
   })
@@ -97,7 +100,10 @@ test('uploadChunked aborts cleanly without completing', async () => {
   await expect(
     uploadChunked(file, stop.signal, vi.fn(), 40),
   ).rejects.toThrow()
-  expect(urls).toEqual(['/api/uploads/init', '/api/uploads/u-abort/parts/1'])
+  expect(urls).toEqual([
+    '/api/uploads/init',
+    '/api/uploads/u-abort/parts/1',
+  ])
 })
 
 function login(handle: string) {
@@ -132,8 +138,9 @@ test('a late XHR 401 never retries a file under a different account', async () =
   }
   vi.stubGlobal('XMLHttpRequest', UploadXHR)
   const file = new File(['a'], 'photo.jpg', { type: 'image/jpeg' })
-  await expect(upload(file, new AbortController().signal, vi.fn()))
-    .rejects.toThrow('账号已切换')
+  await expect(
+    upload(file, new AbortController().signal, vi.fn()),
+  ).rejects.toThrow('账号已切换')
   expect(sends).toEqual(['Bearer jwt-alice'])
   expect(getSession()?.handle).toBe('bob')
 })
@@ -153,9 +160,72 @@ test('a switch between chunks stops the next part and completion', async () => {
     }
     return Response.json({ part_number: 1 })
   })
-  const file = new File([new Uint8Array(80)], 'clip.mp4', { type: 'video/mp4' })
+  const file = new File([new Uint8Array(80)], 'clip.mp4', {
+    type: 'video/mp4',
+  })
   await expect(
-    uploadChunked(file, new AbortController().signal, () => login('bob'), 40),
+    uploadChunked(
+      file,
+      new AbortController().signal,
+      () => login('bob'),
+      40,
+    ),
   ).rejects.toThrow('账号已切换')
-  expect(urls).toEqual(['/api/uploads/init', '/api/uploads/u-alice/parts/1'])
+  expect(urls).toEqual([
+    '/api/uploads/init',
+    '/api/uploads/u-alice/parts/1',
+  ])
+})
+
+test('浏览器缺少 Web Crypto 时，大文件只发一次整文件上传请求', async () => {
+  login('alice')
+  vi.stubGlobal('crypto', {})
+  const fetch = vi.fn()
+  vi.stubGlobal('fetch', fetch)
+  const open = vi.fn()
+  const send = vi.fn()
+  class UploadXHR {
+    upload = {}
+    status = 201
+    response = { media_id: 77, status: 'ready' }
+    open = open
+    onload = vi.fn()
+    onloadend = vi.fn()
+    setRequestHeader() {}
+    send(form: FormData) {
+      send(form.get('file'))
+      this.onload()
+      this.onloadend()
+    }
+  }
+  vi.stubGlobal('XMLHttpRequest', UploadXHR)
+  const file = new File([new Uint8Array(CHUNK_SIZE + 1)], 'clip.mp4', {
+    type: 'video/mp4',
+  })
+  await expect(
+    upload(file, new AbortController().signal, vi.fn()),
+  ).resolves.toBe(77)
+  expect(open).toHaveBeenCalledWith('POST', '/api/media/upload')
+  expect(send).toHaveBeenCalledTimes(1)
+  expect(send).toHaveBeenCalledWith(file)
+  expect(fetch).not.toHaveBeenCalled()
+})
+
+test('浏览器支持 Web Crypto 时，大文件分片失败不会重复上传整文件', async () => {
+  login('alice')
+  const xhr = vi.fn()
+  vi.stubGlobal('XMLHttpRequest', xhr)
+  const fetch = vi.fn(async () => new Response(null, { status: 503 }))
+  vi.stubGlobal('fetch', fetch)
+  const file = new File([new Uint8Array(CHUNK_SIZE + 1)], 'clip.mp4', {
+    type: 'video/mp4',
+  })
+  await expect(
+    upload(file, new AbortController().signal, vi.fn()),
+  ).rejects.toMatchObject({ status: 503 })
+  expect(fetch).toHaveBeenCalledWith(
+    '/api/uploads/init',
+    expect.anything(),
+  )
+  expect(xhr).not.toHaveBeenCalled()
 })
