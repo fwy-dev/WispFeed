@@ -41,3 +41,26 @@ df -h .
 `releases/current` 在首次成功发布后生成。若 SSH 断开，结合运行镜像标签判断进度。校验失败时不切换容器。切换失败时仅在迁移版本相同且数据库状态正常时尝试恢复旧镜像和入口。数据库版本已变化或迁移中断时，先排查迁移状态和兼容性，禁止直接用旧备份覆盖线上数据。
 
 每次切换前的 `releases/<提交前缀>-<随机值>/` 内保留 compose.prod.yml、index.html 和 postgres.dump。数据库备份不包含 MinIO 对象。定期检查磁盘和备份，确认回退窗口后再清理旧备份、旧镜像和不再引用的静态文件。
+
+## 网关与 HTTPS
+
+[本地 Nginx 配置](../deploy/nginx.conf) 中的网页入口和压测入口分开。网页的 gzip、缓存和限流规则不改变内部 8080 的压测路径。服务器网关在此基础上启用 HTTPS。修改网关后应保留线上监听、证书挂载、ACME 路径和自定义配置，在容器里执行 `nginx -t` 再重载。应用发布脚本不会覆盖这些设置。
+
+| 类型 | 策略 |
+|---|---|
+| HTML 与单页路由 | `no-cache`，浏览器复用前先验证 |
+| Vite 生成的带哈希 JS、CSS、字体 | 可缓存一年，文件名随内容变更 |
+| 图标 | 数字版本参数缓存 30 天，固定 URL 缓存 1 天。更换文件时同时更新页面和组件引用的版本号 |
+| gzip | 压缩 HTML、JS、CSS、SVG 和内容列表、资料等 JSON，级别 5，长度已知时至少 256 字节。按 Accept-Encoding 区分响应 |
+| 视频与实时事件 | 不压缩视频、图片二进制、字体、SSE、登录和令牌响应。保留 Range 和实时推送 |
+| 异常请求 | 拒绝隐藏文件、常见备份文件、无关后台路径与不支持的方法。按连接 IP 限制网页入口每秒 30 个请求，允许突发 100 个。注册与登录共用每秒 1 个、突发 10 个的额外配额，超出返回 429。Go 层保留现有限流 |
+
+在本机启动开发站点后运行 `bash scripts/check-nginx.sh 8088`。脚本检查缓存、压缩、接口转发及拒绝规则。压缩体积与具体文件相关，不能直接换算成首屏耗时。共享出口下多人可能共用 IP 配额，出现误限流时先对照网关和应用的 429 记录。如果增加 CDN，需重新评估真实来源 IP 的信任边界。
+
+生产环境用 [Certbot 的 IP 证书](https://letsencrypt.org/2026/03/11/shorter-certs-certbot)，保留 80 的 `/.well-known/acme-challenge/` 和 443。证书在宿主机续期，Nginx 只读挂载该 IP 对应的 live 和 archive 子目录。续期钩子在容器里校验并重载 Nginx。旧的明文书签重定向到固定 HTTPS 主机。服务器自身通过回环地址访问的 8088 仍用于健康检查。域名、IP 或证书名变更时一并检查重定向、挂载和钩子。
+
+```bash
+sudo certbot certificates
+systemctl list-timers snap.certbot.renew.timer
+sudo certbot renew --dry-run --run-deploy-hooks
+```
