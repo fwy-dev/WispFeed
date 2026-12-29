@@ -7,7 +7,7 @@ from urllib.request import ProxyHandler, build_opener
 
 ports = {"nginx": ("8080/tcp", "18080"), "prometheus": ("9090/tcp", "19090"),
          "grafana": ("3000/tcp", "13000")}
-volumes = {"bench-postgres": "pgdata", "replica": "replicadata", "minio": "miniodata",
+volumes = {"ops": "opsdata", "bench-postgres": "pgdata", "replica": "replicadata", "minio": "miniodata",
            "rabbitmq": "mqdata", "grafana": "grafanadata", "prometheus": "promdata"}
 
 
@@ -33,6 +33,8 @@ for container in json.load(sys.stdin):
     require(state["Running"] and state.get("Health", {}).get("Status", "healthy") == "healthy",
             service + " 未就绪")
     expected = {"feed_bench_default"}
+    if service == "ops":
+        expected.add("feed_bench_control")
     bindings = {}
     if service in ports:
         expected.add("feed_bench_local")
@@ -55,6 +57,8 @@ for container in json.load(sys.stdin):
 
 required = ["bench-postgres", "replica", "minio", "rabbitmq", "redis",
             "api", "api", "worker", "nginx", "prometheus", "grafana"]
+if "ops" in services:
+    required.append("ops")
 require(sorted(services) == sorted(required), "常驻服务或副本数量不符")
 
 

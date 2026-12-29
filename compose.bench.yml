@@ -186,6 +186,27 @@ services:
     tmpfs: [/tmp]
     read_only: true
 
+  # 仅在手动启用时启动。默认网络内的服务名均属于 feed_bench。
+  ops:
+    profiles: [ops]
+    build: {context: ., target: ops}
+    image: feed-bench/ops:local
+    networks: [default, control]
+    environment:
+      <<: *app
+      BENCH_MARKER: ${BENCH_MARKER:?}
+      SEED_PASSWORD: ${BENCH_SEED_PASSWORD:?}
+      JWT_SECRET: ${BENCH_JWT:?}
+      OPS_RUNNER_TOKEN: ${OPS_RUNNER_TOKEN:-}
+      OPS_TOOLS_ENABLED: "true"
+      OPS_LIMIT_MODE: ${BENCH_LIMIT_MODE:-protected}
+    volumes: [opsdata:/ops-data]
+    depends_on:
+      nginx: {condition: service_started}
+    healthcheck:
+      <<: *health
+      test: [CMD, /ops, ready]
+
   k6:
     profiles: [tools]
     image: grafana/k6:2.4.0
@@ -205,6 +226,7 @@ networks:
       config:
         - subnet: 172.29.43.0/24
   local: {}
+  control: {internal: true}
 
 volumes:
   pgdata:
@@ -213,3 +235,4 @@ volumes:
   mqdata:
   promdata:
   grafanadata:
+  opsdata:

@@ -98,6 +98,8 @@ services:
       TRUSTED_PROXIES: 172.30.0.0/24
       IP_PER_MINUTE: ${IP_PER_MINUTE:-3000}
       IP_BURST: ${IP_BURST:-100}
+      PROMETHEUS_URL: http://prometheus:9090
+      GRAFANA_EMBED_PATH: /grafana/d/feed/feed?orgId=1&kiosk=tv&refresh=5s
     depends_on:
       postgres:
         condition: service_healthy
@@ -146,6 +148,9 @@ services:
 
   # 网关统一接收客户端请求
   nginx:
+    networks:
+      default:
+        ipv4_address: 172.30.0.250
     image: nginx:1.30.7
     logging:
       driver: json-file
@@ -177,15 +182,22 @@ services:
       timeout: 2s
       retries: 15
 
-  # 仪表盘需登录，管理员密码由 make init 生成。
+  # 仪表盘支持通过 Nginx /grafana/ 受管理员鉴权反代并内嵌至 /admin/monitoring，也可本机 3000 端口登录管理。
   grafana:
     image: grafana/grafana:13.3.1
     ports:
       - "127.0.0.1:3000:3000"
     environment:
       GF_USERS_DEFAULT_LANGUAGE: zh-Hans
+      GF_SERVER_ROOT_URL: "%(protocol)s://%(domain)s/grafana/"
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      GF_SECURITY_ALLOW_EMBEDDING: "true"
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?请先执行 make init}
       GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_AUTH_PROXY_ENABLED: "true"
+      GF_AUTH_PROXY_HEADER_NAME: X-WEBAUTH-USER
+      GF_AUTH_PROXY_WHITELIST: 172.30.0.250
+      GF_USERS_AUTO_ASSIGN_ORG_ROLE: Viewer
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
@@ -195,7 +207,7 @@ services:
       - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/health"]
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/grafana/api/health"]
       interval: 2s
       timeout: 2s
       retries: 30

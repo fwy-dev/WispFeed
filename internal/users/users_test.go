@@ -1,9 +1,12 @@
 package users
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -199,5 +202,84 @@ func TestRefreshRenewalLogoutAndBan(t *testing.T) {
 	}
 	if err := svc.Ban(ctx, 999999); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("封禁不存在用户应返回 ErrNotFound，得到 %v", err)
+	}
+}
+
+type adminLoginRepo struct {
+	Repository
+	users           map[string]User
+	sessionsCreated int
+}
+
+func (r *adminLoginRepo) Credentials(_ context.Context, handle string) (User, error) {
+	u, ok := r.users[handle]
+	if !ok {
+		return User{}, ErrNotFound
+	}
+	return u, nil
+}
+
+func (r *adminLoginRepo) CreateSession(_ context.Context, _ int64, _ [32]byte, _, _ time.Time) error {
+	r.sessionsCreated++
+	return nil
+}
+
+func TestAdminLoginHandlerAndService(t *testing.T) {
+	tokens, err := auth.NewTokens("only-for-testing-admin-login-endpoint")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash, err := auth.HashPassword("secret pass")
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := &adminLoginRepo{
+		users: map[string]User{
+			"alice":  {ID: 1, Handle: "alice", PasswordHash: hash, Status: Active, IsAdmin: false},
+			"boss":   {ID: 2, Handle: "boss", PasswordHash: hash, Status: Active, IsAdmin: true},
+			"banned": {ID: 3, Handle: "banned", PasswordHash: hash, Status: Banned, IsAdmin: true},
+		},
+	}
+	h := NewHandler(NewService(repo, nil, tokens))
+	r := gin.New()
+	r.POST("/admin/login", h.AdminLogin)
+
+	post := func(body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/admin/login", strings.NewReader(body))
+		r.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// 普通用户密码错误、不存在、或已封禁统一返回 401，避免泄露管理员身份。
+	for _, body := range []string{
+		`{"handle":"alice","password":"wrong"}`,
+		`{"handle":"nobody","password":"secret pass"}`,
+		`{"handle":"banned","password":"secret pass"}`,
+	} {
+		if rec := post(body); rec.Code != http.StatusUnauthorized {
+			t.Fatalf("body %s: got %d, want 401", body, rec.Code)
+		}
+	}
+
+	// 普通用户密码正确也禁止登录管理后台，且不创建任何会话。
+	if rec := post(`{"handle":"alice","password":"secret pass"}`); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), `"admin required"`) {
+		t.Fatalf("normal user admin login: code=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if repo.sessionsCreated != 0 {
+		t.Fatalf("普通用户尝试登录管理后台不应创建会话，got %d", repo.sessionsCreated)
+	}
+
+	// 管理员正常登录成功。
+	ok := post(`{"handle":"boss","password":"secret pass"}`)
+	if ok.Code != http.StatusOK || ok.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("admin login failed: code=%d cache=%q body=%s", ok.Code, ok.Header().Get("Cache-Control"), ok.Body.String())
+	}
+	var out Login
+	if err := json.Unmarshal(ok.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if !out.IsAdmin || out.Handle != "boss" || out.Token == "" || out.RefreshToken == "" || repo.sessionsCreated != 1 {
+		t.Fatalf("unexpected admin login result: %+v sessions=%d", out, repo.sessionsCreated)
 	}
 }

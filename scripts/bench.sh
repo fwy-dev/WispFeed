@@ -343,7 +343,28 @@ run_one_scenario() {
     return "$verify_rc"
 }
 
+# 网页任务与命令行任务不能同时修改同一套压测数据。
 case "$1" in
+    ops-off) dc --profile ops rm -sf ops; exit 0 ;;
+    check|ops) ;;
+    *)
+        [[ -z $(docker_local ps -q --filter label=com.docker.compose.project=feed_bench --filter label=com.docker.compose.service=ops) ]] ||
+            fail "网页执行器正在运行。请先确认任务结束，断开管理 API 后执行 bash scripts/bench.sh ops-off。"
+        ;;
+esac
+case "$1" in
+    ops)
+        check
+        token=$(sed -n 's/^OPS_RUNNER_TOKEN=//p' .env)
+        [[ $token =~ ^[0-9a-f]{48}$ ]] || fail "请先执行 make init。"
+        if ! grep -q '^BENCH_BIG_ACCOUNT=' "$envfile"; then
+            # 新建环境按 small 的默认阈值启动，已有数据集保持原配置。
+            env_set BENCH_BIG_ACCOUNT 80
+            start
+        fi
+        env -i HOME="$HOME" PATH="$PATH" OPS_RUNNER_TOKEN="$token" docker compose \
+            -p feed_bench --env-file "$envfile" -f compose.bench.yml up -d --build --no-deps --wait ops
+        ;;
     up)
         if ! docker_local image inspect feed-minio:local >/dev/null 2>&1; then
             make --no-print-directory "$PWD/bin/minio-image/minio"

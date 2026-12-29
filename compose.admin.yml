@@ -1,0 +1,11 @@
+# 仅将管理 API 接入执行器的控制网络。业务服务不加入压测数据网络。
+services:
+  api:
+    networks: [default, control]
+    environment:
+      OPS_RUNNER_URL: http://ops:9095
+      OPS_RUNNER_TOKEN: ${OPS_RUNNER_TOKEN:?请先执行 make init}
+networks:
+  control:
+    external: true
+    name: feed_bench_control

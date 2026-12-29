@@ -26,6 +26,8 @@ func respondError(c *gin.Context, err error) {
 		httpx.Error(c, http.StatusBadRequest, err.Error())
 	case errors.Is(err, ErrInvalidCredentials), errors.Is(err, ErrInvalidRefreshToken), errors.Is(err, auth.ErrInvalidToken):
 		httpx.Error(c, http.StatusUnauthorized, err.Error())
+	case errors.Is(err, ErrAdminRequired):
+		httpx.Error(c, http.StatusForbidden, err.Error())
 	case errors.Is(err, ErrHandleTaken):
 		httpx.Error(c, http.StatusConflict, ErrHandleTaken.Error())
 	case errors.Is(err, ErrNotFound), errors.Is(err, ErrAvatarNotFound):
@@ -81,6 +83,21 @@ func (h *Handler) Login(c *gin.Context) {
 	httpx.JSON(c, http.StatusOK, result)
 }
 
+func (h *Handler) AdminLogin(c *gin.Context) {
+	var in credentials
+	if err := httpx.Decode(c, &in); err != nil {
+		httpx.Error(c, http.StatusBadRequest, "invalid credentials format")
+		return
+	}
+	result, err := h.service.LoginAdmin(c.Request.Context(), in.Handle, in.Password)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	httpx.JSON(c, http.StatusOK, result)
+}
+
 func (h *Handler) Refresh(c *gin.Context) {
 	var in refreshRequest
 	if err := httpx.Decode(c, &in); err != nil {
@@ -107,6 +124,7 @@ func (h *Handler) Logout(c *gin.Context) {
 		return
 	}
 	c.Header("Cache-Control", "no-store")
+	auth.ClearAdminCookie(c.Writer, c.Request)
 	c.Status(http.StatusNoContent)
 }
 
@@ -117,6 +135,7 @@ func (h *Handler) LogoutAll(c *gin.Context) {
 		return
 	}
 	c.Header("Cache-Control", "no-store")
+	auth.ClearAdminCookie(c.Writer, c.Request)
 	c.Status(http.StatusNoContent)
 }
 

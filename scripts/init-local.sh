@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 umask 077
 exec 9>>.env
 flock 9
-for key in FEED_DB_PASSWORD REPLICA_PASSWORD FEED_MQ_PASSWORD GRAFANA_ADMIN_PASSWORD; do
+for key in FEED_DB_PASSWORD REPLICA_PASSWORD FEED_MQ_PASSWORD GRAFANA_ADMIN_PASSWORD OPS_RUNNER_TOKEN; do
     if grep -Eq "^[[:space:]]*${key}=" .env; then
         continue
     fi

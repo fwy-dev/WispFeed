@@ -45,6 +45,10 @@ type Config struct {
 	Trusted                 ratelimit.Proxies
 	Registry                *prometheus.Registry
 	MinChunkSize            int
+	PrometheusURL           string
+	OpsURL                  string
+	OpsToken                string
+	GrafanaPath             string
 }
 
 // 为单个实例创建路由，取消上下文会关闭事件流
@@ -122,6 +126,7 @@ func (cfg Config) Router(ctx context.Context) http.Handler {
 	accounts := r.Group("", ratelimit.Limit(cfg.PerAuth, cfg.Trusted.ByIP))
 	accounts.POST("/users", u.Create)
 	accounts.POST("/login", u.Login)
+	accounts.POST("/admin/login", u.AdminLogin)
 	accounts.POST("/refresh", u.Refresh)
 	accounts.POST("/logout", u.Logout)
 	get(r, "/avatars/:user/:file", u.ShowAvatar)
@@ -146,8 +151,27 @@ func (cfg Config) Router(ctx context.Context) http.Handler {
 	byUser := func(r *http.Request) string { return strconv.FormatInt(users.ID(r.Context()), 10) }
 	signed := r.Group("", u.Auth, ratelimit.Limit(cfg.PerUser, byUser))
 	signed.POST("/logout/all", u.LogoutAll)
-	moderation := admin.New(cfg.DB, userService, postService, commentService)
+	moderation := admin.New(cfg.DB, userService, postService, commentService).WithOps(admin.OpsConfig{
+		Tokens:        cfg.Tokens,
+		PrometheusURL: cfg.PrometheusURL,
+		OpsURL:        cfg.OpsURL,
+		OpsToken:      cfg.OpsToken,
+		GrafanaPath:   cfg.GrafanaPath,
+	})
+	// Nginx auth_request 内部鉴权端点与登出清 Cookie 端点（内部自行核验令牌与主库管理员身份）。
+	get(r, "/admin/auth-check", moderation.AuthCheck)
+	r.DELETE("/admin/session-cookie", moderation.ClearSessionCookie)
 	management := signed.Group("/admin", moderation.RequireAdmin)
+	management.POST("/session-cookie", moderation.SetSessionCookie)
+	get(management, "/ops/monitoring", moderation.Monitoring)
+	get(management, "/ops/status", moderation.ProxyOps)
+	get(management, "/ops/bench/scenarios", moderation.ProxyOps)
+	get(management, "/ops/bench/reports", moderation.ProxyOps)
+	get(management, "/ops/bench/reports/:id", moderation.ProxyOps)
+	management.POST("/ops/seed/estimate", moderation.ProxyOps)
+	management.POST("/ops/seed/run", moderation.ProxyOps)
+	management.POST("/ops/bench/run", moderation.ProxyOps)
+	management.POST("/ops/tasks/cancel", moderation.ProxyOps)
 	get(management, "/posts", p.Explore)
 	get(management, "/comments", moderation.Comments)
 	get(management, "/users", moderation.Users)

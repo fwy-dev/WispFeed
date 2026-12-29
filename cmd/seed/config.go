@@ -227,18 +227,18 @@ type Summary struct {
 
 // Estimate 在实际写入前估算指定规模的行数、磁盘空间、内存需求与耗时。
 type Estimate struct {
-	Scale          string
-	Users          int
-	BigThreshold   int
-	Follows        int64
-	Posts          int64
-	Likes          int64
-	Comments       int64
-	Notifications  int64
-	DirectMessages int64
-	EstDiskMB      float64
-	EstRAMMB       float64
-	EstDurationSec float64
+	Scale          string  `json:"scale"`
+	Users          int     `json:"users"`
+	BigThreshold   int     `json:"big_threshold"`
+	Follows        int64   `json:"follows"`
+	Posts          int64   `json:"posts"`
+	Likes          int64   `json:"likes"`
+	Comments       int64   `json:"comments"`
+	Notifications  int64   `json:"notifications"`
+	DirectMessages int64   `json:"direct_messages"`
+	EstDiskMB      float64 `json:"est_disk_mb"`
+	EstRAMMB       float64 `json:"est_ram_mb"`
+	EstDurationSec float64 `json:"est_duration_sec"`
 }
 
 func estimateResources(opts Options) Estimate {

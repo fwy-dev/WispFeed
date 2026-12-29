@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fwy-dev/WispFeed/internal/auth"
 	"github.com/fwy-dev/WispFeed/internal/comments"
 	"github.com/fwy-dev/WispFeed/internal/pagination"
 	"github.com/fwy-dev/WispFeed/internal/platform/httpx"
@@ -21,10 +22,17 @@ import (
 )
 
 type Handler struct {
-	db       *gorm.DB
-	accounts *users.Service
-	posts    *posts.Service
-	comments *comments.Service
+	db          *gorm.DB
+	accounts    *users.Service
+	posts       *posts.Service
+	comments    *comments.Service
+	tokens      *auth.Tokens
+	promURL     string
+	opsURL      string
+	opsToken    string
+	grafanaPath string
+	promClient  *http.Client
+	opsClient   *http.Client
 }
 
 func New(db *gorm.DB, accounts *users.Service, p *posts.Service, cm *comments.Service) *Handler {

@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -28,6 +29,7 @@ func main() {
 	mediaVideos := flag.Int("media-videos", 2, "配置 MINIO_ENDPOINT 且存在 ffmpeg 时通过真实上传流程生成的视频贴数")
 	skipRedis := flag.Bool("skip-redis", false, "跳过向 Redis 写入已读帖子记录与近期热榜")
 	dryRun := flag.Bool("dry-run", false, "仅估算行数、磁盘、内存与耗时，不连接数据库")
+	dryRunJSON := flag.Bool("dry-run-json", false, "输出 JSON 预估，不连接数据库")
 	summaryOut := flag.String("summary-out", "", "可选：导出 JSON 摘要报告的路径")
 	flag.Parse()
 
@@ -42,6 +44,13 @@ func main() {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "seed:", err)
 		os.Exit(1)
+	}
+	if *dryRunJSON {
+		if err := json.NewEncoder(os.Stdout).Encode(estimateResources(opts)); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
 	}
 	if opts.DryRun {
 		printEstimate(os.Stdout, estimateResources(opts))

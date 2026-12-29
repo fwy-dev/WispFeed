@@ -22,6 +22,7 @@ var (
 	ErrInvalidCredentials  = errors.New("invalid username or password")
 	ErrInvalidPassword     = errors.New("password must not be blank and must be at most 72 bytes")
 	ErrInvalidRefreshToken = errors.New("invalid refresh token")
+	ErrAdminRequired       = errors.New("admin required")
 	ErrNotFound            = errors.New("no such user")
 	ErrSelfFollow          = errors.New("you can't follow yourself")
 )
@@ -164,25 +165,45 @@ func (s *Service) Register(ctx context.Context, handle, password string) (Login,
 	}
 	// 新用户注册后立即清除可能存在的空值防穿透缓存
 	s.profileCache.Invalidate(ctx, handle)
-	return s.issue(ctx, id, handle)
+	return s.issue(ctx, id, handle, false)
+}
+
+func (s *Service) authenticateCredentials(ctx context.Context, handle, password string) (User, error) {
+	if !validHandle.MatchString(handle) {
+		return User{}, ErrInvalidCredentials
+	}
+	user, err := s.repo.Credentials(ctx, handle)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return User{}, err
+	}
+	if !auth.CheckPassword(user.PasswordHash, password) || user.Status != Active || err != nil {
+		return User{}, ErrInvalidCredentials
+	}
+	return user, nil
 }
 
 // 登录只从主库查询凭据。账号不存在、已封禁或密码不匹配统一返回认证失败。
 func (s *Service) Login(ctx context.Context, handle, password string) (Login, error) {
-	if !validHandle.MatchString(handle) {
-		return Login{}, ErrInvalidCredentials
-	}
-	user, err := s.repo.Credentials(ctx, handle)
-	if err != nil && !errors.Is(err, ErrNotFound) {
+	user, err := s.authenticateCredentials(ctx, handle, password)
+	if err != nil {
 		return Login{}, err
 	}
-	if !auth.CheckPassword(user.PasswordHash, password) || user.Status != Active || err != nil {
-		return Login{}, ErrInvalidCredentials
-	}
-	return s.issue(ctx, user.ID, user.Handle)
+	return s.issue(ctx, user.ID, user.Handle, user.IsAdmin)
 }
 
-func (s *Service) issue(ctx context.Context, id int64, handle string) (Login, error) {
+// LoginAdmin 仅允许状态正常的管理员账号登录管理后台，普通账号不会创建会话或签发令牌。
+func (s *Service) LoginAdmin(ctx context.Context, handle, password string) (Login, error) {
+	user, err := s.authenticateCredentials(ctx, handle, password)
+	if err != nil {
+		return Login{}, err
+	}
+	if !user.IsAdmin {
+		return Login{}, ErrAdminRequired
+	}
+	return s.issue(ctx, user.ID, user.Handle, true)
+}
+
+func (s *Service) issue(ctx context.Context, id int64, handle string, isAdmin bool) (Login, error) {
 	rawRefresh, refreshHash, err := auth.NewRefreshToken()
 	if err != nil {
 		return Login{}, err
@@ -197,7 +218,7 @@ func (s *Service) issue(ctx context.Context, id int64, handle string) (Login, er
 		return Login{}, err
 	}
 	return Login{
-		Account:          Account{ID: id, Handle: handle},
+		Account:          Account{ID: id, Handle: handle, IsAdmin: isAdmin},
 		AccessToken:      access,
 		RefreshToken:     rawRefresh,
 		RefreshExpiresAt: refreshExpires,

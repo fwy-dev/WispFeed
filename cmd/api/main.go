@@ -134,6 +134,10 @@ func run(private string) error {
 		Tokens: tokens,
 		DB:     db, Redis: rdb, Timelines: timelines, Reads: reads, Hub: hub,
 		PerAuth: perAuth, PerIP: perIP, PerUser: perUser, Trusted: trusted, Registry: reg,
+		PrometheusURL: os.Getenv("PROMETHEUS_URL"),
+		OpsURL:        os.Getenv("OPS_RUNNER_URL"),
+		OpsToken:      os.Getenv("OPS_RUNNER_TOKEN"),
+		GrafanaPath:   os.Getenv("GRAFANA_EMBED_PATH"),
 	}
 	if os.Getenv("MINIO_ENDPOINT") != "" {
 		storage, err := objectstore.FromEnv()

@@ -36,6 +36,19 @@ func TestAdminPermissionsAndModeration(t *testing.T) {
 		request(t, h, method, path, "", "", 401)
 		request(t, h, method, path, token, "", 403)
 	}
+	moderatorCreds := `{"handle":"moderator","password":"test password"}`
+	memberCreds := `{"handle":"reader","password":"test password"}`
+	request(t, h, "POST", "/admin/login", "", `{"handle":"reader","password":"wrong password"}`, 401)
+	request(t, h, "POST", "/admin/login", "", `{"handle":"nobody","password":"test password"}`, 401)
+	request(t, h, "POST", "/admin/login", "", memberCreds, 403)
+	var readerSessions int64
+	if err := cfg.DB.WithContext(t.Context()).Raw("select count(*) from user_sessions where user_id = 2").Scan(&readerSessions).Error; err != nil {
+		t.Fatal(err)
+	}
+	if readerSessions != 1 {
+		t.Fatalf("普通用户尝试登录管理后台不应创建会话，当前会话数=%d", readerSessions)
+	}
+
 	db := cfg.DB.WithContext(t.Context())
 	grant := func(on bool) {
 		t.Helper()
@@ -44,6 +57,34 @@ func TestAdminPermissionsAndModeration(t *testing.T) {
 		}
 	}
 	grant(true)
+	adminLogin := request(t, h, "POST", "/admin/login", "", moderatorCreds, 200)
+	if adminLogin.Header().Get("Cache-Control") != "no-store" || !strings.Contains(adminLogin.Body.String(), `"is_admin":true`) {
+		t.Fatalf("unexpected admin login response: %s", adminLogin.Body)
+	}
+	var adminSession users.Login
+	if err := json.Unmarshal(adminLogin.Body.Bytes(), &adminSession); err != nil || adminSession.Token == "" || adminSession.RefreshToken == "" {
+		t.Fatalf("invalid admin login payload: %v", err)
+	}
+	request(t, h, "GET", "/admin/users", adminSession.Token, "", 200)
+	// 管理 Cookie 与 Nginx auth_request 鉴权验证：普通用户 403，管理员 204 并可用 Cookie 通过 /admin/auth-check。
+	request(t, h, "POST", "/admin/session-cookie", token, "", 403)
+	cookieRec := request(t, h, "POST", "/admin/session-cookie", adminSession.Token, "", 204)
+	if len(cookieRec.Result().Cookies()) != 1 {
+		t.Fatal("missing admin session cookie")
+	}
+	request(t, h, "GET", "/admin/auth-check", "", "", 401)
+	request(t, h, "GET", "/admin/auth-check", token, "", 403)
+	request(t, h, "GET", "/admin/auth-check", adminSession.Token, "", 204)
+	request(t, h, "GET", "/admin/ops/monitoring", token, "", 403)
+	request(t, h, "GET", "/admin/ops/monitoring", adminSession.Token, "", 200)
+	status := request(t, h, "GET", "/admin/ops/status", adminSession.Token, "", 200)
+	if !strings.Contains(status.Body.String(), `"enabled":false`) {
+		t.Fatal("未配置执行器时必须禁用操作")
+	}
+	for _, path := range []string{"/admin/ops/bench/run", "/admin/ops/seed/run"} {
+		request(t, h, "POST", path, token, "{}", 403)
+		request(t, h, "POST", path, adminSession.Token, "{}", 503)
+	}
 	if !strings.Contains(request(t, h, "GET", "/me", moderator, "", 200).Body.String(), `"is_admin":true`) {
 		t.Fatal("missing admin flag")
 	}
@@ -88,6 +129,7 @@ func TestAdminPermissionsAndModeration(t *testing.T) {
 	request(t, h, "POST", "/login", "", creds, 200)
 
 	grant(false)
+	request(t, h, "POST", "/admin/login", "", moderatorCreds, 403)
 	request(t, h, "GET", "/admin/users", moderator, "", 403)
 	request(t, h, "PUT", "/admin/users/2/ban", moderator, "", 403)
 }

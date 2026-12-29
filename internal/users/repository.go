@@ -34,7 +34,7 @@ func (r *repository) Register(ctx context.Context, handle string, hash string) (
 
 func (r *repository) Credentials(ctx context.Context, handle string) (User, error) {
 	var user User
-	err := r.db.WithContext(ctx).Select("id", "handle", "password_hash", "status").Where("handle = ?", handle).Take(&user).Error
+	err := r.db.WithContext(ctx).Select("id", "handle", "password_hash", "status", "is_admin").Where("handle = ?", handle).Take(&user).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return User{}, ErrNotFound
 	}

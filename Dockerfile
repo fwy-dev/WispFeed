@@ -26,6 +26,26 @@ FROM alpine:3.23 AS bench-tools
 RUN apk add --no-cache ca-certificates ffmpeg
 COPY --from=bench-build /out/seed /out/loadtokens /
 
+# 仅内部网络可达的受控运维执行器（含 seed、loadtokens、k6 与中文压测脚本）。
+FROM build AS ops-build
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 go build -trimpath -o /out/ ./cmd/ops ./cmd/seed ./cmd/loadtokens
+
+FROM grafana/k6:2.4.0 AS k6-bin
+
+FROM alpine:3.23 AS ops
+RUN apk add --no-cache ca-certificates ffmpeg && \
+    mkdir -p /ops-data/load /ops-data/seed-out /ops-data/results/ops && \
+    chown -R 65532:65532 /ops-data && \
+    ln -s /ops-data/load /load && \
+    ln -s /ops-data/seed-out /seed-out && \
+    ln -s /ops-data/results /results
+COPY --from=k6-bin /usr/bin/k6 /usr/bin/k6
+COPY --from=ops-build /out/ops /out/seed /out/loadtokens /
+COPY deploy/bench /scripts
+USER 65532:65532
+ENTRYPOINT ["/ops"]
+
 # 公开接口使用精简镜像
 FROM gcr.io/distroless/static-debian13:nonroot
 COPY --from=build /out/api /api
