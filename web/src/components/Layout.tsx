@@ -72,7 +72,7 @@ export function Layout() {
       >
         <p className="hidden px-4 py-3 text-xl font-semibold lg:block">
           <img
-            src="/favicon.svg"
+            src="/favicon.svg?v=2"
             alt=""
             className="mr-2 inline-block size-[1em] align-[-0.12em]"
           />

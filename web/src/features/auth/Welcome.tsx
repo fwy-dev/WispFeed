@@ -81,7 +81,7 @@ export function Welcome() {
       <header>
         <p className="text-4xl font-semibold tracking-tight sm:text-5xl lg:text-6xl">
           <img
-            src="/favicon.svg"
+            src="/favicon.svg?v=2"
             alt=""
             className="mr-2 inline-block size-[1em] align-[-0.12em]"
           />

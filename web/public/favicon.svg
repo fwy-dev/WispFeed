@@ -1,5 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="9" fill="#f5b13d"/>
-  <path d="M6 9l4.8 14L16 12l5.2 11L26 9" fill="none"
-        stroke="#26272b" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <style>
+    .wisp {
+      fill: none;
+      stroke: #141518;
+      stroke-width: 7.4;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    @media (prefers-color-scheme: dark) {
+      .wisp {
+        stroke: #f5f5f5;
+      }
+    }
+  </style>
+  <path
+    class="wisp"
+    d="M9 19C11 33 14.5 46 20.5 46C26 46 28.5 34 32 24C35.5 34 38 46 43.5 46C49.5 46 53 33 55 19"
+  />
 </svg>
