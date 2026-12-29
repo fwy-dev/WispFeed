@@ -16,7 +16,12 @@ import {
 import { Link } from 'react-router'
 import { More } from '../../components/ui/More'
 import { Failed, Notice, Skeletons } from '../../components/ui/Notice'
-import { request, useSession, type Note, type Notes } from '../../lib/api'
+import {
+  request,
+  useSession,
+  type Note,
+  type Notes,
+} from '../../lib/api'
 import { ago } from '../../lib/time'
 import { MAX_UNREAD, unreadOptions } from './unread'
 
@@ -38,7 +43,9 @@ function NoteIcon({ kind }: { kind: Note['kind'] }) {
     )
   }
   if (kind === 'reply') {
-    return <Reply size={16} className="mt-0.5 shrink-0 text-accent-ink" />
+    return (
+      <Reply size={16} className="mt-0.5 shrink-0 text-accent-ink" />
+    )
   }
   if (kind === 'follow') {
     return (
@@ -46,7 +53,9 @@ function NoteIcon({ kind }: { kind: Note['kind'] }) {
     )
   }
   if (kind === 'mention') {
-    return <AtSign size={16} className="mt-0.5 shrink-0 text-accent-ink" />
+    return (
+      <AtSign size={16} className="mt-0.5 shrink-0 text-accent-ink" />
+    )
   }
   return <Heart size={16} className="mt-0.5 shrink-0 text-accent-ink" />
 }
@@ -95,11 +104,16 @@ export function Notifications() {
             })),
           },
       )
-      const current = client.getQueryData<number>(unreadOptions.queryKey)
+      const current = client.getQueryData<number>(
+        unreadOptions.queryKey,
+      )
       if (current === undefined || current >= MAX_UNREAD) {
         client.invalidateQueries({ queryKey: unreadOptions.queryKey })
       } else {
-        client.setQueryData(unreadOptions.queryKey, Math.max(current - 1, 0))
+        client.setQueryData(
+          unreadOptions.queryKey,
+          Math.max(current - 1, 0),
+        )
       }
     },
   })

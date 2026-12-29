@@ -99,7 +99,10 @@ export function EditProfile({ profile, onClose }: Props) {
         '/me/password',
         {
           method: 'POST',
-          json: { old_password: oldPassword, new_password: newPassword },
+          json: {
+            old_password: oldPassword,
+            new_password: newPassword,
+          },
         },
         0,
       ),
@@ -117,9 +120,7 @@ export function EditProfile({ profile, onClose }: Props) {
       toast('密码已修改，其他设备已退出登录。')
     },
     onError: (err) => {
-      setPassProblem(
-        errorText(err, '密码修改失败，请重试。'),
-      )
+      setPassProblem(errorText(err, '密码修改失败，请重试。'))
     },
   })
 
@@ -292,7 +293,11 @@ export function EditProfile({ profile, onClose }: Props) {
           </p>
         )}
         <div className="flex justify-end">
-          <button type="submit" disabled={busy} className="btn-quiet text-sm">
+          <button
+            type="submit"
+            disabled={busy}
+            className="btn-quiet text-sm"
+          >
             {changePassword.isPending ? '修改中…' : '确认修改'}
           </button>
         </div>

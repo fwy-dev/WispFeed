@@ -50,8 +50,7 @@ test.each(['/login', '/users'])(
     vi.stubGlobal('fetch', fetch)
     show('/welcome?next=%2Fu%2Falice')
     expect(screen.getByText('WispFeed')).toBeTruthy()
-    if (path === '/users')
-      fireEvent.click(screen.getByText('注册'))
+    if (path === '/users') fireEvent.click(screen.getByText('注册'))
     fireEvent.change(screen.getByLabelText('用户名'), {
       target: { value: 'alice' },
     })
@@ -59,9 +58,7 @@ test.each(['/login', '/users'])(
       target: { value: ' hello ' },
     })
     fireEvent.click(
-      screen.getByText(
-        path === '/users' ? '注册' : '登录',
-      ),
+      screen.getByText(path === '/users' ? '注册' : '登录'),
     )
     await screen.findByText('个人主页')
     expect(fetch.mock.calls[0][0]).toBe('/api' + path)

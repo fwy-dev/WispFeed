@@ -15,7 +15,7 @@ export function Notice(props: { title: string; children?: ReactNode }) {
 export function Failed(props: { error: Error; retry: () => void }) {
   const offline = !(props.error instanceof ApiError)
   return (
-    <Notice title={offline ? "暂时无法连接" : "加载失败"}>
+    <Notice title={offline ? '暂时无法连接' : '加载失败'}>
       <p className="first-letter:uppercase">
         {offline ? '请检查网络连接后重试。' : props.error.message}
       </p>

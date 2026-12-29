@@ -17,11 +17,11 @@ type lruEntry[V any] struct {
 
 // Local 是一个并发安全、有界容量的进程内 LRU + TTL 缓存（L1）。
 type Local[V any] struct {
-	mu       sync.Mutex
-	cap      int
-	items    map[string]*list.Element
-	order    *list.List
-	now      func() time.Time
+	mu    sync.Mutex
+	cap   int
+	items map[string]*list.Element
+	order *list.List
+	now   func() time.Time
 }
 
 func NewLocal[V any](capacity int) *Local[V] {

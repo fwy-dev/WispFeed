@@ -84,7 +84,11 @@ function ReplyList({
     <div className="mt-2 space-y-2 border-l border-line pl-3">
       {items.map((reply) => (
         <div key={reply.id} className="flex gap-2 text-sm">
-          <Avatar handle={reply.handle} src={reply.avatar_url} size={20} />
+          <Avatar
+            handle={reply.handle}
+            src={reply.avatar_url}
+            size={20}
+          />
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 text-xs">
               <Link
@@ -153,12 +157,13 @@ export function CommentSection({ post }: { post: Post }) {
   const location = useLocation()
   const [body, setBody] = useState('')
   const [target, setTarget] = useState<ReplyTarget | null>(null)
-  const [openReplies, setOpenReplies] = useState<Record<number, boolean>>(
-    {},
-  )
+  const [openReplies, setOpenReplies] = useState<
+    Record<number, boolean>
+  >({})
 
   const commentsQuery = useInfiniteQuery(rootCommentsOptions(post.id))
-  const items = commentsQuery.data?.pages.flatMap((p) => p.comments) ?? []
+  const items =
+    commentsQuery.data?.pages.flatMap((p) => p.comments) ?? []
 
   const create = useMutation({
     mutationFn: (payload: { body: string; parent_id?: number }) =>
@@ -167,7 +172,7 @@ export function CommentSection({ post }: { post: Post }) {
         json: payload,
       }),
     onSuccess: (created) => {
-      record(post,'deep')
+      record(post, 'deep')
       setBody('')
       const rootID = created.root_id
       setTarget(null)
@@ -196,16 +201,16 @@ export function CommentSection({ post }: { post: Post }) {
         comments: Math.max((p.comments ?? 0) - removed, 0),
       }))
       if (item.root_id) {
-        client.invalidateQueries({ queryKey: ['replies', item.root_id] })
+        client.invalidateQueries({
+          queryKey: ['replies', item.root_id],
+        })
       } else {
         client.removeQueries({ queryKey: ['replies', item.id] })
       }
       client.invalidateQueries({ queryKey: ['comments', post.id] })
     },
     onError: (err) => {
-      toast(
-        errorText(err, '删除评论失败，请重试。'),
-      )
+      toast(errorText(err, '删除评论失败，请重试。'))
     },
   })
 
@@ -286,7 +291,9 @@ export function CommentSection({ post }: { post: Post }) {
       {commentsQuery.isPending ? (
         <p className="text-xs text-mute">正在加载评论…</p>
       ) : commentsQuery.isError ? (
-        <p className="text-xs text-accent-ink">评论加载失败，请稍后重试。</p>
+        <p className="text-xs text-accent-ink">
+          评论加载失败，请稍后重试。
+        </p>
       ) : !items.length ? (
         <p className="text-xs text-mute">暂无评论</p>
       ) : (
@@ -295,7 +302,11 @@ export function CommentSection({ post }: { post: Post }) {
             const expanded = Boolean(openReplies[c.id])
             return (
               <li key={c.id} className="flex gap-2.5 text-sm">
-                <Avatar handle={c.handle} src={c.avatar_url} size={24} />
+                <Avatar
+                  handle={c.handle}
+                  src={c.avatar_url}
+                  size={24}
+                />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 text-xs">
                     <Link

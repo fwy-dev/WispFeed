@@ -3,8 +3,7 @@ import { sleep, rejectSession } from './api'
 export type LiveEvent = { id: string; event: string; data: string }
 export type Status = 'live' | 'away'
 export type TokenSource =
-  | string
-  | ((refresh?: boolean) => Promise<string | null>)
+  string | ((refresh?: boolean) => Promise<string | null>)
 
 // 按事件流格式解析文本，保留跨数据块的未完成事件
 export function parser(onEvent: (e: LiveEvent) => void) {

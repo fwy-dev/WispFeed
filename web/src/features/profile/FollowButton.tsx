@@ -17,7 +17,9 @@ export function FollowButton({ handle, following }: Props) {
     onSettled: (_data, _error, _on, _result, { client }) =>
       Promise.all([
         client.invalidateQueries({ queryKey: ['user', handle] }),
-        client.invalidateQueries({ queryKey: ['user', session?.handle] }),
+        client.invalidateQueries({
+          queryKey: ['user', session?.handle],
+        }),
         client.invalidateQueries({ queryKey: ['social'] }),
         client.invalidateQueries({ queryKey: ['messages', 'thread'] }),
         client.invalidateQueries({ queryKey: ['messages', 'inbox'] }),
@@ -38,7 +40,11 @@ export function FollowButton({ handle, following }: Props) {
         }
         follow.mutate(!on)
       }}
-      className={on ? 'btn-quiet shrink-0 text-mute' : 'btn-quiet shrink-0 border-mute'}
+      className={
+        on
+          ? 'btn-quiet shrink-0 text-mute'
+          : 'btn-quiet shrink-0 border-mute'
+      }
     >
       {on ? '已关注' : '关注'}
     </button>

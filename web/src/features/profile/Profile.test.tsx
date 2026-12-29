@@ -96,7 +96,9 @@ test('owner can upload/remove avatar, edit bio and rename handle', async () => {
   render(
     <QueryClientProvider
       client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        new QueryClient({
+          defaultOptions: { queries: { retry: false } },
+        })
       }
     >
       <MemoryRouter initialEntries={['/u/alice']}>
@@ -226,7 +228,9 @@ test('profile switches across followers, following and my liked posts tabs', asy
   render(
     <QueryClientProvider
       client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        new QueryClient({
+          defaultOptions: { queries: { retry: false } },
+        })
       }
     >
       <MemoryRouter initialEntries={['/u/alice']}>

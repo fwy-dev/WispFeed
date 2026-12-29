@@ -1,5 +1,10 @@
 import { expect, test } from 'vitest'
-import { capUnread, formatUnread, MAX_UNREAD, UNREAD_CAP } from './unread'
+import {
+  capUnread,
+  formatUnread,
+  MAX_UNREAD,
+  UNREAD_CAP,
+} from './unread'
 
 test('unread count caps at 99+ and clamps invalid values', () => {
   expect(UNREAD_CAP).toBe(99)

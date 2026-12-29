@@ -1,5 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, test, vi } from 'vitest'
 import { Explore } from './Explore'
@@ -9,7 +14,12 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-const makePost = (id: number, body: string, likes = 0, hot_score?: number) => ({
+const makePost = (
+  id: number,
+  body: string,
+  likes = 0,
+  hot_score?: number,
+) => ({
   id,
   handle: 'alice',
   body,
@@ -100,5 +110,7 @@ test('Explore switches between Latest, Hot snapshot pagination and Most liked du
   await screen.findByText('top liked')
   fireEvent.click(screen.getByRole('button', { name: /加载更多/ }))
   await screen.findByText('second liked')
-  expect(urls).toContain('/api/explore/likes?cursor_likes=4&cursor_id=5')
+  expect(urls).toContain(
+    '/api/explore/likes?cursor_likes=4&cursor_id=5',
+  )
 })

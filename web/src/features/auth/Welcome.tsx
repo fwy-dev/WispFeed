@@ -1,5 +1,10 @@
 import { useState, type FormEvent } from 'react'
-import { Link, Navigate, useNavigate, useSearchParams } from 'react-router'
+import {
+  Link,
+  Navigate,
+  useNavigate,
+  useSearchParams,
+} from 'react-router'
 import {
   request,
   setSession,
@@ -106,9 +111,7 @@ export function Welcome() {
           />
         </label>
         {register && (
-          <p className="-mt-3 text-sm text-mute">
-            {handleHint}
-          </p>
+          <p className="-mt-3 text-sm text-mute">{handleHint}</p>
         )}
         <label className="block text-sm">
           密码
@@ -133,11 +136,7 @@ export function Welcome() {
           </p>
         )}
         <button className="btn w-full" disabled={busy}>
-          {busy
-            ? '请稍候…'
-            : register
-              ? '注册'
-              : '登录'}
+          {busy ? '请稍候…' : register ? '注册' : '登录'}
         </button>
         <p className="text-center text-sm text-mute">
           {register ? '已有账号？' : '还没有账号？'}{' '}

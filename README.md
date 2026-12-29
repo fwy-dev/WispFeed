@@ -48,6 +48,15 @@ make ps
 
 ## 测试
 
+提交前可在仓库根目录检查代码格式和静态错误。前端需先在 `web` 目录执行 `npm ci`。若 `gofmt -l` 列出文件，对这些文件运行 `gofmt -w`。前端可用 `npm run format` 统一格式。
+
+```bash
+gofmt -l cmd db internal
+go vet ./...
+npm --prefix web run format:check
+npm --prefix web run lint
+```
+
 先运行 `make demo`。后端测试会清空专用数据库 `feed_test` 和 Redis 1 号库，请使用独立开发实例。视频集成测试需要宿主机安装 FFmpeg。真实消息投递测试见[临时队列验证](docs/mq-reliability.md)。
 
 ```bash
@@ -55,7 +64,6 @@ make test
 make test-minio
 cd web
 npm test -- --run
-npm run lint
 npm run build
 ```
 

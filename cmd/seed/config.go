@@ -160,13 +160,13 @@ type NotificationSummary struct {
 
 // DirectMessageSummary 统计互关会话与陌生人消息。
 type DirectMessageSummary struct {
-	Total             int64 `json:"total"`
-	MutualMessages    int64 `json:"mutual_messages"`
-	MutualThreads     int64 `json:"mutual_threads"`
-	StrangerMessages  int64 `json:"stranger_messages"`
-	StrangerThreads   int64 `json:"stranger_threads"`
-	UnreadMessages    int64 `json:"unread_messages"`
-	ReadMessages      int64 `json:"read_messages"`
+	Total            int64 `json:"total"`
+	MutualMessages   int64 `json:"mutual_messages"`
+	MutualThreads    int64 `json:"mutual_threads"`
+	StrangerMessages int64 `json:"stranger_messages"`
+	StrangerThreads  int64 `json:"stranger_threads"`
+	UnreadMessages   int64 `json:"unread_messages"`
+	ReadMessages     int64 `json:"read_messages"`
 }
 
 // MediaSummary 记录通过真实上传流程创建的图片与视频贴。
@@ -197,32 +197,32 @@ type StorageSummary struct {
 
 // Summary 汇总单次造数的完整可复现指标。
 type Summary struct {
-	Scale              string               `json:"scale"`
-	Seed               uint64               `json:"seed"`
-	Users              int                  `json:"users"`
-	BigThreshold       int                  `json:"big_threshold"`
-	CelebritiesCount   int                  `json:"celebrities_count"`
-	ActiveUsersCount   int                  `json:"active_users_count"`
-	NormalUsersCount   int                  `json:"normal_users_count"`
-	Follows            int64                `json:"follows"`
-	BasePosts          int64                `json:"base_posts"`
-	TotalPosts         int64                `json:"total_posts"`
-	Likes              int64                `json:"likes"`
-	HotPostsCount      int                  `json:"hot_posts_count"`
-	TopPostLikes       int                  `json:"top_post_likes"`
-	Comments           int64                `json:"comments"`
-	RootComments       int64                `json:"root_comments"`
-	ReplyComments      int64                `json:"reply_comments"`
-	MentionComments    int64                `json:"mention_comments"`
-	Notifications      NotificationSummary  `json:"notifications"`
-	DirectMessages     DirectMessageSummary `json:"direct_messages"`
-	Media              MediaSummary         `json:"media"`
-	Redis              RedisSummary         `json:"redis"`
-	PostText           TextDistribution     `json:"post_text"`
-	ProbeUsers         []ProbeUserSummary   `json:"probe_users"`
-	Storage            StorageSummary       `json:"storage"`
-	ElapsedSeconds     float64              `json:"elapsed_seconds"`
-	AnchorTime         time.Time            `json:"anchor_time"`
+	Scale            string               `json:"scale"`
+	Seed             uint64               `json:"seed"`
+	Users            int                  `json:"users"`
+	BigThreshold     int                  `json:"big_threshold"`
+	CelebritiesCount int                  `json:"celebrities_count"`
+	ActiveUsersCount int                  `json:"active_users_count"`
+	NormalUsersCount int                  `json:"normal_users_count"`
+	Follows          int64                `json:"follows"`
+	BasePosts        int64                `json:"base_posts"`
+	TotalPosts       int64                `json:"total_posts"`
+	Likes            int64                `json:"likes"`
+	HotPostsCount    int                  `json:"hot_posts_count"`
+	TopPostLikes     int                  `json:"top_post_likes"`
+	Comments         int64                `json:"comments"`
+	RootComments     int64                `json:"root_comments"`
+	ReplyComments    int64                `json:"reply_comments"`
+	MentionComments  int64                `json:"mention_comments"`
+	Notifications    NotificationSummary  `json:"notifications"`
+	DirectMessages   DirectMessageSummary `json:"direct_messages"`
+	Media            MediaSummary         `json:"media"`
+	Redis            RedisSummary         `json:"redis"`
+	PostText         TextDistribution     `json:"post_text"`
+	ProbeUsers       []ProbeUserSummary   `json:"probe_users"`
+	Storage          StorageSummary       `json:"storage"`
+	ElapsedSeconds   float64              `json:"elapsed_seconds"`
+	AnchorTime       time.Time            `json:"anchor_time"`
 }
 
 // Estimate 在实际写入前估算指定规模的行数、磁盘空间、内存需求与耗时。

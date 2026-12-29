@@ -6,7 +6,9 @@
 
 /* 颜色、字体和动画可直接用于工具类 */
 @theme {
-  --font-sans: 'Inter Variable', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', system-ui, sans-serif;
+  --font-sans:
+    'Inter Variable', 'PingFang SC', 'Microsoft YaHei',
+    'Noto Sans CJK SC', system-ui, sans-serif;
   --color-paper: #fbfaf8;
   --color-ink: #26272b;
   --color-mute: #66666e;
