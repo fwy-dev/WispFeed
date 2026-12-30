@@ -189,6 +189,8 @@ services:
       - "127.0.0.1:3000:3000"
     environment:
       GF_USERS_DEFAULT_LANGUAGE: zh-Hans
+      # 本地看板只依赖内置 Prometheus 数据源，启动时无需下载可选插件。
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
       GF_SERVER_ROOT_URL: "%(protocol)s://%(domain)s/grafana/"
       GF_SERVER_SERVE_FROM_SUB_PATH: "true"
       GF_SECURITY_ALLOW_EMBEDDING: "true"

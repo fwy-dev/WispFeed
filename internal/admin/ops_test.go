@@ -134,3 +134,35 @@ func TestSessionCookieSetAndClear(t *testing.T) {
 		t.Fatalf("expected cleared cookie, got %+v", cleared)
 	}
 }
+
+func TestGrafanaPathRestrictedToProxy(t *testing.T) {
+	for _, path := range []string{"https://other.invalid/grafana/", "/\\other.invalid", "//other.invalid", "/grafana/%2e%2e/admin", "/api/users"} {
+		if safeInternalPath(path, "fallback") != "fallback" {
+			t.Errorf("接受了非大屏路径 %s", path)
+		}
+	}
+}
+
+func TestMonitoringRuleFailureIsNotHealthy(t *testing.T) {
+	prom := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/targets" {
+			_, _ = w.Write([]byte(`{"status":"success","data":{"activeTargets":[]}}`))
+			return
+		}
+		http.Error(w, "unavailable", 503)
+	}))
+	defer prom.Close()
+	h := New(nil, nil, nil, nil).WithOps(OpsConfig{PrometheusURL: prom.URL})
+	router := gin.New()
+	router.GET("/", h.Monitoring)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
+	var result struct {
+		Available   bool              `json:"available"`
+		AlertsError string            `json:"alerts_error"`
+		Alerts      []monitoringAlert `json:"alerts"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil || !result.Available || result.AlertsError == "" || result.Alerts == nil {
+		t.Fatalf("告警故障应单独标记并保留目标信息: %s", rec.Body)
+	}
+}

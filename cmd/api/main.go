@@ -109,6 +109,10 @@ func run(private string) error {
 	if err != nil {
 		return err
 	}
+	perGrafana, err := limiter(rdb, "grafana", 250, 3000)
+	if err != nil {
+		return err
+	}
 	perAuth, err := limiter(rdb, "auth", 10, 30)
 	if err != nil {
 		return err
@@ -119,6 +123,7 @@ func run(private string) error {
 	}
 	const away = "1 while this limit is counted in this server's memory, because Redis is away."
 	metrics.Gauge(reg, "feed_ratelimit_fallback", away, perIP.Away, "limit", "ip")
+	metrics.Gauge(reg, "feed_ratelimit_fallback", away, perGrafana.Away, "limit", "grafana")
 	metrics.Gauge(reg, "feed_ratelimit_fallback", away, perUser.Away, "limit", "user")
 
 	hub := live.NewHub()
@@ -133,7 +138,7 @@ func run(private string) error {
 	public := api.Config{
 		Tokens: tokens,
 		DB:     db, Redis: rdb, Timelines: timelines, Reads: reads, Hub: hub,
-		PerAuth: perAuth, PerIP: perIP, PerUser: perUser, Trusted: trusted, Registry: reg,
+		PerGrafana: perGrafana, PerAuth: perAuth, PerIP: perIP, PerUser: perUser, Trusted: trusted, Registry: reg,
 		PrometheusURL: os.Getenv("PROMETHEUS_URL"),
 		OpsURL:        os.Getenv("OPS_RUNNER_URL"),
 		OpsToken:      os.Getenv("OPS_RUNNER_TOKEN"),

@@ -34,7 +34,9 @@ type OpsConfig struct {
 
 func safeInternalPath(raw, fallback string) string {
 	p := strings.TrimSpace(raw)
-	if !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") {
+	u, err := url.ParseRequestURI(p)
+	if err != nil || !strings.HasPrefix(p, "/grafana/") ||
+		strings.Contains(u.Path, "\\") || strings.Contains(u.Path+"/", "/../") {
 		return fallback
 	}
 	return p
@@ -47,7 +49,7 @@ func (h *Handler) WithOps(cfg OpsConfig) *Handler {
 	h.opsToken = strings.TrimSpace(cfg.OpsToken)
 	h.grafanaPath = safeInternalPath(cfg.GrafanaPath, defaultGrafanaPath)
 	h.promClient = &http.Client{Timeout: 4 * time.Second}
-	h.opsClient = &http.Client{Timeout: 20 * time.Second}
+	h.opsClient = newOpsClient()
 	return h
 }
 
@@ -62,7 +64,14 @@ func (h *Handler) opsRunnerClient() *http.Client {
 	if h.opsClient != nil {
 		return h.opsClient
 	}
-	return &http.Client{Timeout: 20 * time.Second}
+	return newOpsClient()
+}
+
+func newOpsClient() *http.Client {
+	// 执行器不使用重定向，禁止把内部鉴权头转交给其他服务。
+	return &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
 }
 
 // SetSessionCookie 为已通过主库校验的管理员签发仅限 /grafana 路径的 HttpOnly Cookie。
@@ -100,8 +109,9 @@ func (h *Handler) AuthCheck(c *gin.Context) {
 		httpx.Error(c, http.StatusServiceUnavailable, "token verifier unavailable")
 		return
 	}
-	token, _ := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer ")
-	if token == "" {
+	token, bearer := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer ")
+	if !bearer || token == "" {
+		token = ""
 		if cookie, err := c.Request.Cookie(auth.AdminCookieName); err == nil {
 			token = strings.TrimSpace(cookie.Value)
 		}
@@ -196,7 +206,10 @@ func (h *Handler) Monitoring(c *gin.Context) {
 		httpx.JSON(c, http.StatusOK, resp)
 		return
 	}
-	alerts, _ := fetchPromAlerts(ctx, client, h.promURL)
+	alerts, alertErr := fetchPromAlerts(ctx, client, h.promURL)
+	if alertErr != nil {
+		resp["alerts_error"] = "无法读取告警规则，请检查 Prometheus 规则接口。"
+	}
 	metrics := fetchPromMetrics(ctx, client, h.promURL)
 
 	resp["available"] = true
@@ -220,7 +233,8 @@ func fetchPromTargets(ctx context.Context, client *http.Client, base string) ([]
 		return nil, errors.New(res.Status)
 	}
 	var payload struct {
-		Data struct {
+		Status string `json:"status"`
+		Data   struct {
 			ActiveTargets []struct {
 				Labels     map[string]string `json:"labels"`
 				Health     string            `json:"health"`
@@ -231,6 +245,9 @@ func fetchPromTargets(ctx context.Context, client *http.Client, base string) ([]
 	}
 	if err := json.NewDecoder(res.Body).Decode(&payload); err != nil {
 		return nil, err
+	}
+	if payload.Status != "success" || payload.Data.ActiveTargets == nil {
+		return nil, errors.New("invalid Prometheus targets response")
 	}
 	out := make([]monitoringTarget, 0, len(payload.Data.ActiveTargets))
 	for _, t := range payload.Data.ActiveTargets {
@@ -259,11 +276,13 @@ func fetchPromAlerts(ctx context.Context, client *http.Client, base string) ([]m
 		return []monitoringAlert{}, errors.New(res.Status)
 	}
 	var payload struct {
-		Data struct {
+		Status string `json:"status"`
+		Data   struct {
 			Groups []struct {
 				Rules []struct {
 					Name        string            `json:"name"`
 					State       string            `json:"state"`
+					Health      string            `json:"health"`
 					Labels      map[string]string `json:"labels"`
 					Annotations map[string]string `json:"annotations"`
 					Alerts      []json.RawMessage `json:"alerts"`
@@ -274,9 +293,15 @@ func fetchPromAlerts(ctx context.Context, client *http.Client, base string) ([]m
 	if err := json.NewDecoder(res.Body).Decode(&payload); err != nil {
 		return []monitoringAlert{}, err
 	}
+	if payload.Status != "success" || payload.Data.Groups == nil {
+		return []monitoringAlert{}, errors.New("invalid Prometheus rules response")
+	}
 	out := make([]monitoringAlert, 0)
 	for _, g := range payload.Data.Groups {
 		for _, r := range g.Rules {
+			if r.Health != "" && r.Health != "ok" {
+				r.State = "unknown"
+			}
 			out = append(out, monitoringAlert{
 				Name:        r.Name,
 				State:       r.State,

@@ -48,6 +48,7 @@ const base = { id: 2, handle: 'reader', created_at: '2026-01-01' }
 
 test('普通账号没有管理入口，直接访问显示无权限且可切换管理员登录', async () => {
   const calls: string[] = []
+  let logoutCredentials: RequestCredentials | undefined
   vi.stubGlobal('fetch', async (path: string, init?: RequestInit) => {
     calls.push(`${init?.method ?? 'GET'} ${path}`)
     if (path === '/api/me') {
@@ -75,6 +76,7 @@ test('普通账号没有管理入口，直接访问显示无权限且可切换�
       })
     }
     if (path === '/api/logout') {
+      logoutCredentials = init?.credentials
       return new Response(null, { status: 204 })
     }
     if (path.startsWith('/api/admin/posts')) {
@@ -111,6 +113,7 @@ test('普通账号没有管理入口，直接访问显示无权限且可切换�
   await screen.findByText('本页暂无记录')
   expect(getSession()?.handle).toBe('boss')
   await waitFor(() => expect(calls).toContain('POST /api/logout'))
+  expect(logoutCredentials).toBe('omit')
 })
 
 test('未登录访问管理后台只能登录管理员，普通用户被拒绝且不写入会话', async () => {

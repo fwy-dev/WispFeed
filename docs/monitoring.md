@@ -40,3 +40,15 @@ Prometheus 每 15 秒评估以下 9 条中文告警规则：
 - `FeedRedisOrMQFallbackActive`：Redis 或 RabbitMQ 触发故障降级
 
 `feed_post_visibility_seconds` 记录 Worker 成功完成分发处理时距发帖的时长。若要测量读者实际能刷到帖子的时间，请使用 S05 对粉丝关注流的轮询结果。
+
+### 大屏鉴权与告警自检
+
+Grafana 分片请求经过 Nginx 鉴权。API 对 `/admin/auth-check` 单独按 IP 限流，默认突发 250、每分钟 3000，可用 `GRAFANA_BURST` 和 `GRAFANA_PER_MINUTE` 调整。每次请求都校验当前管理员权限。大屏鉴权失败时，指标卡片仍可查看，点击“重新验证权限”重试。
+
+规则接口失败、规则未加载、处于观察期或评估异常时，管理页会分别提示。实例离线规则覆盖整个 API 或 Worker 采集组从 DNS 消失的情况。组内副本缩容后若仍有存活目标，不能据此推断原有副本数。5xx 比例按实际流量计算，无请求时不触发该告警。
+
+在仓库根目录离线校验规则（使用本地镜像）：
+
+```bash
+docker run --rm --network none -v "$PWD/deploy:/conf:ro" --entrypoint /bin/promtool prom/prometheus:v3.16.0 test rules /conf/prometheus-rules.test.yml
+```

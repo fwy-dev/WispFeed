@@ -4,20 +4,23 @@ groups:
     interval: 15s
     rules:
       - alert: FeedInstanceDown
-        expr: up{job=~"api|worker"} == 0
+        expr: |
+          up{job=~"api|worker"} == 0
+          or absent(up{job="api"})
+          or absent(up{job="worker"})
         for: 30s
         labels:
           severity: critical
         annotations:
-          summary: "服务实例离线（{{ $labels.job }} / {{ $labels.instance }}）"
-          description: "采集目标 {{ $labels.job }} 实例 {{ $labels.instance }} 已连续 30 秒无法访问，请检查容器状态与健康探针。"
+          summary: "服务实例离线（{{ $labels.job }}{{ with $labels.instance }} / {{ . }}{{ end }}）"
+          description: "采集目标 {{ $labels.job }}{{ with $labels.instance }} 实例 {{ . }}{{ end }} 已连续 30 秒无法访问，请检查容器状态与健康探针。"
 
       - alert: FeedHighServerErrorRate
         expr: |
           (
             sum(rate(http_requests_total{status=~"5.."}[1m]))
             /
-            clamp_min(sum(rate(http_requests_total[1m])), 1)
+            sum(rate(http_requests_total[1m]))
           ) > 0.01
         for: 1m
         labels:

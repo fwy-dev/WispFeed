@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/fwy-dev/WispFeed/internal/apitest"
+	"github.com/fwy-dev/WispFeed/internal/ratelimit"
 	"github.com/fwy-dev/WispFeed/internal/users"
 )
 
@@ -132,4 +133,16 @@ func TestAdminPermissionsAndModeration(t *testing.T) {
 	request(t, h, "POST", "/admin/login", "", moderatorCreds, 403)
 	request(t, h, "GET", "/admin/users", moderator, "", 403)
 	request(t, h, "PUT", "/admin/users/2/ban", moderator, "", 403)
+}
+
+func TestGrafanaQuotaIsIndependent(t *testing.T) {
+	cfg := apitest.New(t, 1000)
+	cfg.PerIP = ratelimit.New("ip", 1, 1)
+	cfg.PerGrafana = ratelimit.New("grafana", 2, 1)
+	h := cfg.Router(t.Context())
+	request(t, h, "GET", "/admin/auth-check", "", "", 401)
+	request(t, h, "GET", "/admin/auth-check", "", "", 401)
+	request(t, h, "GET", "/admin/auth-check", "", "", 429)
+	request(t, h, "GET", "/explore", "", "", 200)
+	request(t, h, "GET", "/explore", "", "", 429)
 }

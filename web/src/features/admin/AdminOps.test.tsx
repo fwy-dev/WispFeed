@@ -369,6 +369,31 @@ test.each(['seed', 'bench'])(
   },
 )
 
+test('大屏鉴权失败时保留指标，重试成功后再展示大屏与链接', async () => {
+  let synced = false
+  vi.stubGlobal('fetch', async (path: string) => {
+    if (path === '/api/me')
+      return Response.json({ handle: 'boss', is_admin: true })
+    if (path === '/api/admin/session-cookie')
+      return new Response(null, { status: synced ? 204 : 503 })
+    return Response.json({
+      available: true,
+      alerts: [],
+      targets: [],
+      metrics: { qps: 7 },
+      grafana_embed_url: '/grafana/d/feed/feed',
+      grafana_full_url: '/grafana/d/feed/feed',
+    })
+  })
+  mountAt('/admin/monitoring')
+  await screen.findByText('7.0 req/s')
+  expect(screen.queryByTitle('Grafana 监控大屏')).toBeNull()
+  expect(screen.queryByText('全屏打开 Grafana')).toBeNull()
+  synced = true
+  fireEvent.click(await screen.findByText('重新验证权限'))
+  await screen.findByTitle('Grafana 监控大屏')
+})
+
 test.each(['seed', 'bench'])(
   '在 %s 页面中止任务必须带上当前任务 ID',
   async (page) => {
@@ -400,5 +425,31 @@ test.each(['seed', 'bench'])(
     await waitFor(() =>
       expect(cancelled).toEqual({ task_id: 'bench-123' }),
     )
+  },
+)
+
+test.each([
+  { state: 'pending', expected: '1 项观察中' },
+  { state: 'unknown', expected: '1 项评估异常' },
+  { state: '', expected: '读取失败' },
+])(
+  '告警状态 $expected 不应显示全部正常',
+  async ({ state, expected }) => {
+    vi.stubGlobal('fetch', async (path: string) => {
+      if (path === '/api/me')
+        return Response.json({ handle: 'boss', is_admin: true })
+      if (path === '/api/admin/session-cookie')
+        return new Response(null, { status: 204 })
+      return Response.json({
+        available: true,
+        metrics: {},
+        targets: [],
+        alerts: state ? [{ name: 'test', state }] : [],
+        alerts_error: state ? undefined : '规则接口超时',
+      })
+    })
+    mountAt('/admin/monitoring')
+    await screen.findByText(expected)
+    expect(screen.queryByText(/全部正常/)).toBeNull()
   },
 )

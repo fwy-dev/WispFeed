@@ -152,6 +152,8 @@ services:
     ports: ["127.0.0.1:13000:3000"]
     environment:
       GF_USERS_DEFAULT_LANGUAGE: zh-Hans
+      # 本地看板只依赖内置 Prometheus 数据源，启动时无需下载可选插件。
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
       GF_SECURITY_ADMIN_PASSWORD: ${BENCH_GRAFANA_PASSWORD:?}
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer

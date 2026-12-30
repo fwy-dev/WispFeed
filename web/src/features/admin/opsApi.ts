@@ -44,6 +44,7 @@ export type MonitoringSnapshot = {
   scraped_at: string
   targets: MonitoringTarget[]
   alerts: MonitoringAlert[]
+  alerts_error?: string
   metrics: MonitoringMetrics
 }
 

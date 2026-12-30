@@ -119,6 +119,8 @@ export function AdminLogin({
         previous.refresh_token !== account.refresh_token
       ) {
         void fetch('/api/logout', {
+          // 只撤销旧账号的刷新令牌，忽略响应中清除新管理员 Cookie 的指令。
+          credentials: 'omit',
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({

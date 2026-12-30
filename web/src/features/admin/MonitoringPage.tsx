@@ -45,8 +45,28 @@ function alertBadge(alert: MonitoringAlert) {
     }
   }
   return {
-    text: '正常',
+    text: alert.state === 'inactive' ? '正常' : '评估异常',
     cls: 'bg-hover text-mute',
+  }
+}
+
+function summarizeAlerts(alerts: MonitoringAlert[], error?: string) {
+  if (error) return { healthy: false, text: '读取失败' }
+  if (!alerts.length) return { healthy: false, text: '暂无规则' }
+  const counts = { 告警中: 0, 观察中: 0, 评估异常: 0 }
+  for (const { state } of alerts) {
+    if (state === 'firing') counts.告警中++
+    else if (state === 'pending') counts.观察中++
+    else if (state !== 'inactive') counts.评估异常++
+  }
+  const issues = Object.entries(counts).filter(([, count]) => count > 0)
+  if (!issues.length)
+    return { healthy: true, text: `${alerts.length} 项全部正常` }
+  return {
+    healthy: false,
+    text: issues
+      .map(([label, count]) => `${count} 项${label}`)
+      .join(' · '),
   }
 }
 
@@ -55,7 +75,7 @@ export function MonitoringPage() {
   const [autoRefresh, setAutoRefresh] = useState(true)
   const [iframeKey, setIframeKey] = useState(0)
   const cookieSync = useAdminCookieSync(true)
-  const cookieReady = !cookieSync.isPending
+  const cookieReady = cookieSync.isSuccess
 
   const query = useQuery({
     queryKey: ['admin', 'monitoring', session?.handle],
@@ -66,8 +86,10 @@ export function MonitoringPage() {
   })
 
   const data = query.data
-  const firingCount =
-    data?.alerts.filter((a) => a.state === 'firing').length ?? 0
+  const alertSummary = summarizeAlerts(
+    data?.alerts ?? [],
+    data?.alerts_error,
+  )
 
   return (
     <div className="space-y-6 px-4 py-6 sm:px-6">
@@ -78,8 +100,8 @@ export function MonitoringPage() {
             系统监控（Prometheus + Grafana）
           </h1>
           <p className="mt-1 text-sm text-mute">
-            实时采集 API、Worker、主从数据库连接池、时间线缓存与 9
-            条中文告警状态。
+            实时采集
+            API、Worker、主从数据库连接池、时间线缓存与中文告警状态。
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -108,7 +130,7 @@ export function MonitoringPage() {
             />
             刷新
           </button>
-          {data?.available && data.grafana_full_url && (
+          {cookieReady && data?.available && data.grafana_full_url && (
             <a
               href={data.grafana_full_url}
               target="_blank"
@@ -225,7 +247,7 @@ export function MonitoringPage() {
             <div className="rounded-2xl border border-line p-4">
               <div className="flex items-center justify-between">
                 <h2 className="flex items-center gap-1.5 text-sm font-semibold">
-                  {firingCount > 0 ? (
+                  {!alertSummary.healthy ? (
                     <AlertTriangle
                       size={15}
                       className="text-red-600 dark:text-red-400"
@@ -239,14 +261,12 @@ export function MonitoringPage() {
                   Prometheus 中文告警规则
                 </h2>
                 <span className="text-xs text-mute">
-                  {firingCount > 0
-                    ? `${firingCount} 项告警中`
-                    : `${data.alerts.length} 项全部正常`}
+                  {alertSummary.text}
                 </span>
               </div>
               {data.alerts.length === 0 ? (
                 <p className="mt-3 text-sm text-mute">
-                  未加载告警规则。
+                  {data.alerts_error ?? '未加载告警规则。'}
                 </p>
               ) : (
                 <ul className="mt-3 max-h-60 divide-y divide-line overflow-y-auto text-sm">
@@ -283,25 +303,38 @@ export function MonitoringPage() {
             <div className="flex items-center justify-between border-b border-line px-4 py-3">
               <div>
                 <h2 className="text-sm font-semibold">
-                  Grafana 简体中文监控大屏（32 指标面板）
+                  Grafana 简体中文监控大屏
                 </h2>
                 <p className="text-xs text-mute">
                   经 Nginx
                   管理员鉴权代理加载，普通用户与游客无法直接访问
-                  `/grafana/`。
+                  <code>/grafana/</code>。
                 </p>
               </div>
-              <a
-                href={data.grafana_full_url}
-                target="_blank"
-                rel="noreferrer"
-                className="btn-quiet inline-flex items-center gap-1 text-xs"
-              >
-                新窗口打开
-                <ExternalLink size={13} aria-hidden />
-              </a>
+              {cookieReady && (
+                <a
+                  href={data.grafana_full_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="btn-quiet inline-flex items-center gap-1 text-xs"
+                >
+                  新窗口打开
+                  <ExternalLink size={13} aria-hidden />
+                </a>
+              )}
             </div>
-            {cookieReady ? (
+            {cookieSync.isError ? (
+              <div role="alert" className="p-8 text-center text-sm">
+                Grafana 管理员权限验证失败。
+                <button
+                  type="button"
+                  className="btn-quiet"
+                  onClick={() => void cookieSync.refetch()}
+                >
+                  重新验证权限
+                </button>
+              </div>
+            ) : cookieReady ? (
               <iframe
                 key={iframeKey}
                 title="Grafana 监控大屏"

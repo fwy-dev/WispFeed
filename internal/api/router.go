@@ -42,6 +42,7 @@ type Config struct {
 	Reads                   *replica.Reads
 	Hub                     *live.Hub
 	PerIP, PerUser, PerAuth ratelimit.Allower
+	PerGrafana              ratelimit.Allower
 	Trusted                 ratelimit.Proxies
 	Registry                *prometheus.Registry
 	MinChunkSize            int
@@ -117,8 +118,19 @@ func (cfg Config) Router(ctx context.Context) http.Handler {
 	r.UseEscapedPath = true // 编码的斜杠属于用户名
 	r.HandleMethodNotAllowed = true
 	// metrics.Route 必须在 IP 限流之前执行，确保 429 限流请求归属到真实路由模板而非 other。
-	r.Use(metrics.NewHTTP(cfg.Registry).Measure, metrics.Route,
-		ratelimit.Limit(cfg.PerIP, cfg.Trusted.ByIP), redirectCleanPath)
+	// 大屏并发加载分片会触发大量鉴权子请求。独立限流，避免耗尽业务配额，仍逐次复核权限。
+	ipLimit := ratelimit.Limit(cfg.PerIP, cfg.Trusted.ByIP)
+	grafanaLimit := ipLimit
+	if cfg.PerGrafana != nil {
+		grafanaLimit = ratelimit.Limit(cfg.PerGrafana, cfg.Trusted.ByIP)
+	}
+	r.Use(metrics.NewHTTP(cfg.Registry).Measure, metrics.Route, func(c *gin.Context) {
+		if c.FullPath() == "/admin/auth-check" {
+			grafanaLimit(c)
+			return
+		}
+		ipLimit(c)
+	}, redirectCleanPath)
 	r.NoRoute(func(c *gin.Context) { http.NotFound(c.Writer, c.Request) })
 	r.NoMethod(methodNotAllowed)
 

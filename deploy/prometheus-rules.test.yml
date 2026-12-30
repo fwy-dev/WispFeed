@@ -1,0 +1,31 @@
+rule_files: [prometheus-rules.yml]
+evaluation_interval: 15s
+tests:
+  - name: DNS 不再返回 Worker 时仍要告警
+    interval: 15s
+    input_series:
+      - series: 'up{job="api",instance="api:9081"}'
+        values: '1+0x6'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: FeedInstanceDown
+        exp_alerts:
+          - exp_labels: {job: worker, severity: critical}
+            exp_annotations:
+              summary: 服务实例离线（worker）
+              description: 采集目标 worker 已连续 30 秒无法访问，请检查容器状态与健康探针。
+  - name: 低流量下 5xx 占比仍按实际请求量计算
+    interval: 15s
+    input_series:
+      - series: 'http_requests_total{status="200"}'
+        values: '0+1x12'
+      - series: 'http_requests_total{status="500"}'
+        values: '0+0.1x12'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: FeedHighServerErrorRate
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: 服务端 5xx 错误率超过 1%
+              description: 近 1 分钟 5xx 错误率达到 9.091%，请立即检查 API 日志与数据库/Redis 依赖状态。
