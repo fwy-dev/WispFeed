@@ -1,9 +1,10 @@
 package benchdb
 
 import (
-	"github.com/fwy-dev/WispFeed/internal/platform/testdb"
 	"strings"
 	"testing"
+
+	"github.com/fwy-dev/WispFeed/internal/platform/testdb"
 )
 
 func TestValidate(t *testing.T) {
