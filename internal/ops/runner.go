@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -22,6 +21,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/fwy-dev/WispFeed/internal/platform/benchdb"
 	"github.com/fwy-dev/WispFeed/internal/platform/httpx"
@@ -538,7 +538,7 @@ func (r *Runner) runBenchTask(ctx context.Context, task *Task, sc Scenario, in b
 		}
 	}
 
-	runID := fmt.Sprintf("%s-r%d-%s", strings.ToLower(sc.ID), in.Rate, time.Now().UTC().Format("20060102T150405Z"))
+	runID := fmt.Sprintf("%s-r%d-%d", strings.ToLower(sc.ID), in.Rate, task.StartedAt.UnixNano())
 	scriptPath := filepath.Join(r.cfg.ScriptsDir, sc.Script)
 	k6Env := []string{
 		"BASE_URL=" + r.cfg.TargetBaseURL,
@@ -623,17 +623,23 @@ func flushTimelineCache(ctx context.Context, redisURL string) error {
 }
 
 func (r *Runner) handleCancel(c *gin.Context) {
-	r.mu.Lock()
-	cancel := r.cancel
-	cur := r.current
-	running := cur != nil && cur.Status == "running" && cancel != nil
-	r.mu.Unlock()
-	if !running {
-		httpx.Error(c, http.StatusConflict, "当前没有运行中的任务")
+	var in struct {
+		TaskID string `json:"task_id"`
+	}
+	if err := httpx.Decode(c, &in); err != nil || in.TaskID == "" {
+		httpx.Error(c, http.StatusBadRequest, "请指定要中止的任务")
 		return
 	}
-	r.appendLog(cur, ">>> 收到管理员中止请求，正在终止任务...")
-	cancel()
+	// 列表轮询与点击之间可能已经换了一轮任务，只中止管理员看到的那一轮。
+	r.mu.Lock()
+	cur := r.current
+	if cur == nil || cur.ID != in.TaskID || cur.Status != "running" || r.cancel == nil {
+		r.mu.Unlock()
+		httpx.Error(c, http.StatusConflict, "任务已结束或已切换，请刷新状态")
+		return
+	}
+	r.cancel()
+	r.mu.Unlock()
 	c.Status(http.StatusNoContent)
 }
 
@@ -755,11 +761,15 @@ func (r *Runner) handleGetReport(c *gin.Context) {
 		if err != nil {
 			continue
 		}
+		summary, ok := parseReportSummary(id, sub, rawJSON)
+		if !ok {
+			continue
+		}
 		mdBytes, _ := os.ReadFile(filepath.Join(r.cfg.ResultsDir, sub, id+".md"))
 		c.Header("Cache-Control", "private, no-store")
 		httpx.JSON(c, http.StatusOK, gin.H{
 			"id":       id,
-			"mode":     sub,
+			"mode":     summary.Mode,
 			"data":     json.RawMessage(rawJSON),
 			"markdown": string(mdBytes),
 		})
@@ -791,7 +801,11 @@ func (r *Runner) startTask(kind, title, actor string) (*Task, context.Context, e
 
 func (r *Runner) appendLog(task *Task, line string) {
 	if len(line) > maxLineBytes {
-		line = line[:maxLineBytes] + "…"
+		end := maxLineBytes
+		for end > 0 && !utf8.RuneStart(line[end]) {
+			end--
+		}
+		line = line[:end] + "…"
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -833,32 +847,29 @@ func (r *Runner) execStream(ctx context.Context, task *Task, bin string, args, e
 	cmd := exec.CommandContext(ctx, bin, args...)
 	configureCmd(cmd)
 	cmd.Env = env
-	pr, pw := io.Pipe()
-	cmd.Stdout = pw
-	cmd.Stderr = pw
-
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return 1, err
+	}
+	cmd.Stderr = cmd.Stdout
 	if err := cmd.Start(); err != nil {
-		pw.Close()
-		pr.Close()
 		return 1, err
 	}
 
-	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		scanner := bufio.NewScanner(pr)
-		scanner.Buffer(make([]byte, 0, 16*1024), 64*1024)
-		for scanner.Scan() {
-			r.appendLog(task, scanner.Text())
+	// 截断展示内容后仍须排空长行，否则子进程会阻塞在写管道，任务无法结束。
+	reader := bufio.NewReaderSize(out, maxLineBytes+1)
+	var continued bool
+	for {
+		part, more, readErr := reader.ReadLine()
+		if readErr != nil {
+			break
 		}
-	}()
-
+		if !continued {
+			r.appendLog(task, string(part))
+		}
+		continued = more
+	}
 	waitErr := cmd.Wait()
-	pw.Close()
-	wg.Wait()
-	pr.Close()
-
 	if waitErr != nil {
 		if ctx.Err() != nil {
 			return -1, ctx.Err()

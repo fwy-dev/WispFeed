@@ -35,6 +35,13 @@ const adminNav: Array<{
   { to: '/admin/bench', label: 'k6 压测', Icon: Gauge },
 ]
 
+const taskStatus = {
+  running: '运行中',
+  succeeded: '已完成',
+  failed: '失败',
+  cancelled: '已中止',
+} satisfies Record<OpsTask['status'], string>
+
 export function TaskLogPanel({
   task,
   heading,
@@ -48,7 +55,7 @@ export function TaskLogPanel({
     <section className="overflow-hidden rounded-2xl border border-line">
       <div className="flex items-center justify-between border-b border-line px-4 py-2.5 text-sm">
         <span className="font-medium">
-          {heading}：{task.title}（{task.status}）
+          {heading}：{task.title}（{taskStatus[task.status]}）
         </span>
         {task.error && (
           <span className="text-xs text-red-700 dark:text-red-300">

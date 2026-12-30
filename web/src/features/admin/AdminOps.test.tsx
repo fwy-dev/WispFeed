@@ -368,3 +368,37 @@ test.each(['seed', 'bench'])(
     ).toEqual(['/api/admin/ops/status'])
   },
 )
+
+test.each(['seed', 'bench'])(
+  '在 %s 页面中止任务必须带上当前任务 ID',
+  async (page) => {
+    let cancelled: unknown
+    vi.stubGlobal('fetch', async (path: string, init?: RequestInit) => {
+      if (path === '/api/me')
+        return Response.json({ handle: 'boss', is_admin: true })
+      if (path === '/api/admin/ops/status')
+        return Response.json({
+          enabled: true,
+          target_db: 'feed_bench',
+          current_task: {
+            id: 'bench-123',
+            kind: 'bench',
+            title: '测试',
+            status: 'running',
+          },
+        })
+      if (path === '/api/admin/ops/tasks/cancel') {
+        cancelled = JSON.parse(String(init?.body))
+        return new Response(null, { status: 204 })
+      }
+      return Response.json({})
+    })
+    mountAt('/admin/' + page)
+    fireEvent.click(
+      await screen.findByRole('button', { name: '中止任务' }),
+    )
+    await waitFor(() =>
+      expect(cancelled).toEqual({ task_id: 'bench-123' }),
+    )
+  },
+)

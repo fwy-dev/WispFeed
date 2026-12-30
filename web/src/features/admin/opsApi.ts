@@ -248,8 +248,12 @@ export function runBench(params: BenchParams) {
   )
 }
 
-export function cancelOpsTask() {
-  return request<void>('/admin/ops/tasks/cancel', { method: 'POST' }, 0)
+export function cancelOpsTask(taskId: string) {
+  return request<void>(
+    '/admin/ops/tasks/cancel',
+    { method: 'POST', json: { task_id: taskId } },
+    0,
+  )
 }
 
 export function fetchReports(signal?: AbortSignal) {

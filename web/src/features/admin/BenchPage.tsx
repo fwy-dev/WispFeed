@@ -99,6 +99,9 @@ export function BenchPage() {
     },
     onError: (err) => {
       toast(errorText(err, '中止任务失败。'))
+      void client.invalidateQueries({
+        queryKey: ['admin', 'ops', 'status'],
+      })
     },
   })
 
@@ -339,7 +342,7 @@ export function BenchPage() {
                         type="button"
                         className="btn-quiet inline-flex items-center gap-1.5 text-red-700 dark:text-red-300"
                         disabled={cancelMut.isPending}
-                        onClick={() => cancelMut.mutate()}
+                        onClick={() => cancelMut.mutate(task.id)}
                       >
                         <Square size={14} aria-hidden />
                         中止任务

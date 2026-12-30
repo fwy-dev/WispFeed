@@ -144,7 +144,7 @@ func TestReportsListingAndPathSafety(t *testing.T) {
 	}
 
 	detail := doReq(h, http.MethodGet, "/bench/reports/s08-demo", "secret-ops-token", "")
-	if detail.Code != http.StatusOK || !strings.Contains(detail.Body.String(), "# 压测报告") {
+	if detail.Code != http.StatusOK || !strings.Contains(detail.Body.String(), `"mode":"protected"`) || !strings.Contains(detail.Body.String(), "# 压测报告") {
 		t.Fatalf("get report got %d: %s", detail.Code, detail.Body.String())
 	}
 
@@ -178,7 +178,7 @@ func TestTaskMutexAndCancel(t *testing.T) {
 	}()
 
 	time.Sleep(100 * time.Millisecond)
-	rec := doReq(r.Router(), http.MethodPost, "/tasks/cancel", "secret-ops-token", "")
+	rec := doReq(r.Router(), http.MethodPost, "/tasks/cancel", "secret-ops-token", `{"task_id":"`+task.ID+`"}`)
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("cancel got %d: %s", rec.Code, rec.Body.String())
 	}
@@ -241,4 +241,52 @@ func TestSeedTaskSnapshot(t *testing.T) {
 		}
 	}
 	t.Fatal("任务未结束")
+}
+
+func TestLongLogDoesNotBlockTask(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("需要 Unix 命令")
+	}
+	r, _ := newTestRunner(t, true)
+	task, ctx, err := r.startTask("bench", "长日志", "boss")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := r.execStream(ctx, task, "sh", []string{"-c", "printf '%0200000d\\n完成\\n' 1"}, os.Environ())
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		r.cancel()
+		t.Fatal("长日志导致进程无法退出")
+	}
+	if len(task.Logs) != 2 || !strings.HasSuffix(task.Logs[0], "…") || task.Logs[1] != "完成" {
+		t.Fatal("超长行应截断并继续读取下一行")
+	}
+}
+
+func TestCancelRequiresCurrentTaskID(t *testing.T) {
+	r, _ := newTestRunner(t, true)
+	task, ctx, err := r.startTask("seed", "新任务", "boss")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.cancel()
+	h := r.Router()
+	for body, want := range map[string]int{"": 400, "{}": 400, `{"task_id":"old"}`: 409} {
+		rec := doReq(h, "POST", "/tasks/cancel", r.cfg.Token, body)
+		if rec.Code != want || ctx.Err() != nil {
+			t.Fatalf("无效中止请求 %q 影响了新任务，状态 %d", body, rec.Code)
+		}
+	}
+	rec := doReq(h, "POST", "/tasks/cancel", r.cfg.Token, `{"task_id":"`+task.ID+`"}`)
+	if rec.Code != 204 || ctx.Err() == nil {
+		t.Fatal("未能中止指定任务")
+	}
 }
