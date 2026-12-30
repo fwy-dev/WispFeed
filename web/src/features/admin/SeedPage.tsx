@@ -1,8 +1,4 @@
-import {
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import {
   AlertTriangle,
   Database,
@@ -12,14 +8,12 @@ import {
 } from 'lucide-react'
 import { useState } from 'react'
 import { Failed, Notice, Skeletons } from '../../components/ui/Notice'
-import { useSession } from '../../lib/api'
 import { errorText } from '../../lib/messages'
 import { toast } from '../../lib/toast'
 import { TaskLogPanel } from './AdminShell'
 import {
-  cancelOpsTask,
+  useOpsTask,
   estimateSeed,
-  fetchOpsStatus,
   runSeed,
   type SeedParams,
 } from './opsApi'
@@ -53,8 +47,6 @@ function validInteger(value: string, min: number, max: number) {
 }
 
 export function SeedPage() {
-  const client = useQueryClient()
-  const session = useSession()
   const [preset, setPreset] =
     useState<(typeof presets)[number]['id']>('small')
   const [customUsers, setCustomUsers] = useState('2000')
@@ -63,14 +55,14 @@ export function SeedPage() {
   const [mediaVideos, setMediaVideos] = useState('0')
   const [skipRedis, setSkipRedis] = useState(false)
   const [confirm, setConfirm] = useState('')
-  const statusQuery = useQuery({
-    queryKey: ['admin', 'ops', 'status', session?.handle],
-    queryFn: ({ signal }) => fetchOpsStatus(signal),
-    retry: false,
-    staleTime: 0,
-    refetchInterval: (q) =>
-      q.state.data?.current_task?.status === 'running' ? 1500 : false,
-  })
+  const {
+    statusQuery,
+    status,
+    task,
+    running,
+    cancelMut,
+    refreshStatus,
+  } = useOpsTask()
 
   const params: SeedParams = {
     seed: Number(seedVal),
@@ -105,41 +97,20 @@ export function SeedPage() {
     onSuccess: () => {
       toast('已启动中文 Seed 造数任务')
       setConfirm('')
-      void client.invalidateQueries({
-        queryKey: ['admin', 'ops', 'status'],
-      })
     },
+    onSettled: refreshStatus,
     onError: (err) => {
       toast(errorText(err, '启动造数失败，请稍后重试。'))
     },
   })
 
-  const cancelMut = useMutation({
-    mutationFn: cancelOpsTask,
-    onSuccess: () => {
-      toast('已发送中止指令')
-      void client.invalidateQueries({
-        queryKey: ['admin', 'ops', 'status'],
-      })
-    },
-    onError: (err) => {
-      toast(errorText(err, '中止任务失败。'))
-      void client.invalidateQueries({
-        queryKey: ['admin', 'ops', 'status'],
-      })
-    },
-  })
-
-  const status = statusQuery.data
-  const task = status?.current_task
-  const running = task?.status === 'running'
   const canSubmit =
     status?.enabled === true &&
     paramsValid &&
     !running &&
     !runMut.isPending &&
     status.target_db === 'feed_bench' &&
-    confirm.trim() === status?.target_db
+    confirm.trim() === status.target_db
 
   return (
     <div className="space-y-6 px-4 py-6 sm:px-6">
@@ -426,7 +397,7 @@ export function SeedPage() {
                       <Play size={15} aria-hidden />
                       {runMut.isPending ? '提交中…' : '开始 Seed 造数'}
                     </button>
-                    {running && (
+                    {running && task && (
                       <button
                         type="button"
                         className="btn-quiet inline-flex items-center gap-1.5 text-red-700 dark:text-red-300"

@@ -11,8 +11,7 @@ import { errorText } from '../../lib/messages'
 import { toast } from '../../lib/toast'
 import { TaskLogPanel } from './AdminShell'
 import {
-  cancelOpsTask,
-  fetchOpsStatus,
+  useOpsTask,
   fetchReportDetail,
   fetchReports,
   fetchScenarios,
@@ -37,14 +36,14 @@ export function BenchPage() {
     null,
   )
 
-  const statusQuery = useQuery({
-    queryKey: ['admin', 'ops', 'status', session?.handle],
-    queryFn: ({ signal }) => fetchOpsStatus(signal),
-    retry: false,
-    staleTime: 0,
-    refetchInterval: (q) =>
-      q.state.data?.current_task?.status === 'running' ? 1500 : false,
-  })
+  const {
+    statusQuery,
+    status,
+    task,
+    running,
+    cancelMut,
+    refreshStatus,
+  } = useOpsTask()
 
   const scenariosQuery = useQuery({
     queryKey: ['admin', 'ops', 'scenarios', session?.handle],
@@ -88,34 +87,13 @@ export function BenchPage() {
       }),
     onSuccess: () => {
       toast(`已启动 k6 压测：${scenario}`)
-      void client.invalidateQueries({
-        queryKey: ['admin', 'ops', 'status'],
-      })
     },
+    onSettled: refreshStatus,
     onError: (err) => {
       toast(errorText(err, '启动压测失败，请确认已先执行 Seed 造数。'))
     },
   })
 
-  const cancelMut = useMutation({
-    mutationFn: cancelOpsTask,
-    onSuccess: () => {
-      toast('已发送中止指令')
-      void client.invalidateQueries({
-        queryKey: ['admin', 'ops', 'status'],
-      })
-    },
-    onError: (err) => {
-      toast(errorText(err, '中止任务失败。'))
-      void client.invalidateQueries({
-        queryKey: ['admin', 'ops', 'status'],
-      })
-    },
-  })
-
-  const status = statusQuery.data
-  const task = status?.current_task
-  const running = task?.status === 'running'
   const lastCompletedReport = useRef<string | null>(null)
 
   useEffect(() => {
@@ -386,7 +364,7 @@ export function BenchPage() {
                       <Play size={15} aria-hidden />
                       {runMut.isPending ? '启动中…' : '启动 k6 压测'}
                     </button>
-                    {running && (
+                    {running && task && (
                       <button
                         type="button"
                         className="btn-quiet inline-flex items-center gap-1.5 text-red-700 dark:text-red-300"
