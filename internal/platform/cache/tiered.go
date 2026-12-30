@@ -15,6 +15,9 @@ import (
 	"golang.org/x/sync/singleflight"
 )
 
+// ResetChannel 在整批数据替换后通知各实例清空本地缓存，普通写入仍按键失效。
+const ResetChannel = "cache:inv:reset"
+
 const nullSentinel = "__CACHE_NULL__"
 
 // Options 定义三级缓存的容量、TTL、随机抖动、超时降级与跨实例失效频道。
@@ -430,7 +433,7 @@ func (t *Tiered[K, V]) SubscribeInvalidations(ctx context.Context) {
 	if t.opts.Redis == nil || t.opts.InvalidateChannel == "" {
 		return
 	}
-	sub := t.opts.Redis.Subscribe(ctx, t.opts.InvalidateChannel)
+	sub := t.opts.Redis.Subscribe(ctx, t.opts.InvalidateChannel, ResetChannel)
 	defer sub.Close()
 	ch := sub.ChannelWithSubscriptions()
 	for {
@@ -446,6 +449,10 @@ func (t *Tiered[K, V]) SubscribeInvalidations(ctx context.Context) {
 				// 订阅建立或重连后清空本机 L1，避免断网期间遗漏失效通知。
 				t.local.Clear()
 			case *redis.Message:
+				if got.Channel == ResetChannel {
+					t.local.Clear()
+					continue
+				}
 				var keys []string
 				if err := json.Unmarshal([]byte(got.Payload), &keys); err != nil {
 					slog.Warn("bad cache invalidation message", "channel", t.opts.InvalidateChannel, "error", err)

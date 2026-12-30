@@ -404,15 +404,7 @@ func (r *Runner) runSeedTask(ctx context.Context, task *Task, baseArgs []string,
 		return
 	}
 
-	// 清理旧时间线与实体缓存，避免 API 读到重置前的残留缓存
-	if r.cfg.RedisURL != "" {
-		if flushErr := flushTimelineCache(ctx, r.cfg.RedisURL); flushErr != nil {
-			r.finishTask(task, 1, fmt.Errorf("清理旧缓存失败: %w", flushErr))
-			return
-		} else {
-			r.appendLog(task, ">>> 已清理旧的时间线和作者缓存")
-		}
-	}
+	r.appendLog(task, ">>> 已清理旧数据集缓存")
 
 	// 同步生成 k6 测试令牌
 	r.appendLog(task, ">>> 正在签发 k6 压测短效令牌...")

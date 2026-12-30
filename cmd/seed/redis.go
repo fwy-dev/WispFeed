@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/fwy-dev/WispFeed/internal/hot"
+	"github.com/fwy-dev/WispFeed/internal/platform/cache"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -20,9 +21,6 @@ const (
 func seedRedis(ctx context.Context, rdb *redis.Client, opts Options, res *seedResult, now time.Time) (RedisSummary, error) {
 	if rdb == nil {
 		return RedisSummary{Enabled: false, SkippedReason: "REDIS_URL 未配置"}, nil
-	}
-	if opts.SkipRedis {
-		return RedisSummary{Enabled: false, SkippedReason: "已指定 --skip-redis"}, nil
 	}
 
 	start := time.Now()
@@ -40,6 +38,14 @@ func seedRedis(ctx context.Context, rdb *redis.Client, opts Options, res *seedRe
 		if err := unlinkByPattern(ctx, rdb, pattern); err != nil {
 			return RedisSummary{}, fmt.Errorf("clean redis %s: %w", pattern, err)
 		}
+	}
+
+	// Web 造数不会重启压测 API，Redis 键失效后还要清除各副本的进程内缓存。
+	if err := rdb.Publish(ctx, cache.ResetChannel, "reset").Err(); err != nil {
+		return RedisSummary{}, fmt.Errorf("通知本地缓存失效: %w", err)
+	}
+	if opts.SkipRedis {
+		return RedisSummary{SkippedReason: "已指定 --skip-redis，旧缓存已清理"}, nil
 	}
 
 	r := rand.New(rand.NewPCG(opts.Seed, 6))

@@ -27,7 +27,7 @@ func main() {
 	bigThreshold := flag.Int("big-threshold", 0, "大 V 粉丝数阈值（默认按规模自动适配：80/200/1000）")
 	mediaImages := flag.Int("media-images", 6, "配置 MINIO_ENDPOINT 时通过真实上传流程生成的图片贴数")
 	mediaVideos := flag.Int("media-videos", 2, "配置 MINIO_ENDPOINT 且存在 ffmpeg 时通过真实上传流程生成的视频贴数")
-	skipRedis := flag.Bool("skip-redis", false, "跳过向 Redis 写入已读帖子记录与近期热榜")
+	skipRedis := flag.Bool("skip-redis", false, "清除旧数据集缓存后，跳过 Redis 已读与热榜预热")
 	dryRun := flag.Bool("dry-run", false, "仅估算行数、磁盘、内存与耗时，不连接数据库")
 	dryRunJSON := flag.Bool("dry-run-json", false, "输出 JSON 预估，不连接数据库")
 	summaryOut := flag.String("summary-out", "", "可选：导出 JSON 摘要报告的路径")
@@ -96,10 +96,8 @@ func runWithOptions(ctx context.Context, opts Options) (*Summary, error) {
 		return nil, err
 	}
 	if !opts.Check {
-		if !opts.SkipRedis {
-			if err := benchdb.ValidateRedis(os.Getenv("REDIS_URL")); err != nil {
-				return nil, err
-			}
+		if err := benchdb.ValidateRedis(os.Getenv("REDIS_URL")); err != nil {
+			return nil, err
 		}
 		if opts.MediaImages > 0 || opts.MediaVideos > 0 {
 			if err := benchdb.ValidateMinIO(os.Getenv("MINIO_ENDPOINT"), os.Getenv("MINIO_BUCKET")); err != nil {
@@ -135,6 +133,10 @@ func runWithOptions(ctx context.Context, opts Options) (*Summary, error) {
 			}
 			var txErr error
 			res, txErr = seedDatabase(tx, opts, hash)
+			if txErr != nil {
+				return txErr
+			}
+			res.summary.UsersFile, txErr = benchdb.UsersFile(tx)
 			return txErr
 		}); err != nil {
 			return err
@@ -151,7 +153,7 @@ func runWithOptions(ctx context.Context, opts Options) (*Summary, error) {
 
 		// 可选：向隔离 Redis 写入已读帖子记录与近期热榜桶。
 		redisURL := os.Getenv("REDIS_URL")
-		if !opts.SkipRedis && redisURL != "" {
+		if redisURL != "" {
 			rdb, err := redisx.Connect(ctx, redisURL)
 			if err != nil {
 				return fmt.Errorf("connect to redis: %w", err)
@@ -163,11 +165,7 @@ func runWithOptions(ctx context.Context, opts Options) (*Summary, error) {
 			}
 			res.summary.Redis = redisSummary
 		} else {
-			reason := "REDIS_URL 未配置"
-			if opts.SkipRedis {
-				reason = "已指定 --skip-redis"
-			}
-			res.summary.Redis = RedisSummary{Enabled: false, SkippedReason: reason}
+			res.summary.Redis = RedisSummary{SkippedReason: "REDIS_URL 未配置"}
 		}
 
 		// VACUUM 必须在事务外执行，确保统计信息最新且查询计划准确。

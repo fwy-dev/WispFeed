@@ -50,6 +50,17 @@ func run() error {
 	if err := db.Raw("select id from users where password_hash=? and handle='user'||id and status='active' order by id", hash).Scan(&ids).Error; err != nil {
 		return err
 	}
+	fileID, err := benchdb.UsersFile(db)
+	if err != nil {
+		return err
+	}
+	raw, err := os.ReadFile("/seed-out/latest.json")
+	if err != nil {
+		return errors.New("缺少当前入口的造数摘要，请核对压测数据来源")
+	}
+	if err := checkDataset(raw, len(ids), fileID); err != nil {
+		return err
+	}
 	list := make([]string, len(ids))
 	for i, id := range ids {
 		if id != int64(i+1) {
@@ -74,4 +85,21 @@ func run() error {
 		return err
 	}
 	return os.Rename(file.Name(), "load/tokens.json")
+}
+
+func checkDataset(raw []byte, count int, fileID int64) error {
+	var summary struct {
+		Users     int   `json:"users"`
+		UsersFile int64 `json:"users_filenode"`
+	}
+	if err := json.Unmarshal(raw, &summary); err != nil || count < 1000 || summary.Users != count {
+		return errors.New("造数摘要与实际可用账号数量不符，拒绝签发压测令牌")
+	}
+	if summary.UsersFile == 0 {
+		// 兼容既有隔离库，不能为了升级工具而要求重置已有数据。
+		fmt.Fprintln(os.Stderr, "旧版摘要仅核对了账号数量，无法区分同规模重置")
+	} else if summary.UsersFile != fileID {
+		return errors.New("用户表已被重置或重写，摘要已过期，请核对造数入口")
+	}
+	return nil
 }

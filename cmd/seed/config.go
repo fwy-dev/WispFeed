@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -197,6 +198,7 @@ type StorageSummary struct {
 
 // Summary 汇总单次造数的完整可复现指标。
 type Summary struct {
+	UsersFile        int64                `json:"users_filenode"`
 	Scale            string               `json:"scale"`
 	Seed             uint64               `json:"seed"`
 	Users            int                  `json:"users"`
@@ -342,5 +344,18 @@ func writeSummaryJSON(path string, s *Summary) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(data, '\n'), 0o644)
+	// 同目录原子替换，状态轮询不会读到写了一半的 JSON。
+	file, err := os.CreateTemp(filepath.Dir(path), ".seed-*.json")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	if _, err := file.Write(append(data, '\n')); err != nil {
+		file.Close()
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	return os.Rename(file.Name(), path)
 }

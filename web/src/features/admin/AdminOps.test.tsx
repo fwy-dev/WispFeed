@@ -208,6 +208,20 @@ test('管理员在 /admin/seed 可预估资源并输入库名确认后触发造�
     target: { value: 'feed_bench' },
   })
   expect(runBtn.disabled).toBe(false)
+  fireEvent.click(screen.getByRole('button', { name: /自定义规模/ }))
+  expect(screen.queryByText(/约 23\.7 MiB/)).toBeNull()
+  expect(runBtn.disabled).toBe(true)
+  const users = screen.getByLabelText(/自定义用户数/)
+  fireEvent.change(users, { target: { value: '' } })
+  fireEvent.change(screen.getByPlaceholderText('输入 feed_bench'), {
+    target: { value: 'feed_bench' },
+  })
+  expect(runBtn.disabled).toBe(true)
+  fireEvent.change(users, { target: { value: '1000' } })
+  expect(runBtn.disabled).toBe(true)
+  fireEvent.change(screen.getByPlaceholderText('输入 feed_bench'), {
+    target: { value: 'feed_bench' },
+  })
   fireEvent.click(runBtn)
 
   await screen.findByText('>>> Seed 造数完成')

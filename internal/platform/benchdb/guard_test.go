@@ -1,6 +1,7 @@
 package benchdb
 
 import (
+	"github.com/fwy-dev/WispFeed/internal/platform/testdb"
 	"strings"
 	"testing"
 )
@@ -55,5 +56,22 @@ func TestValidateRedisAndMinIO(t *testing.T) {
 		if ValidateMinIO(bad[0], bad[1]) == nil {
 			t.Errorf("非隔离 MinIO (%q, %q) 通过了校验", bad[0], bad[1])
 		}
+	}
+}
+
+func TestUsersFileChangesOnReset(t *testing.T) {
+	db := testdb.New(t)
+	before, err := UsersFile(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx := db.Begin()
+	defer tx.Rollback()
+	if err := tx.Exec("truncate users cascade").Error; err != nil {
+		t.Fatal(err)
+	}
+	after, err := UsersFile(tx)
+	if err != nil || after == before {
+		t.Fatalf("重置前后编号 %d %d: %v", before, after, err)
 	}
 }

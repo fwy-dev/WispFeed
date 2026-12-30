@@ -409,3 +409,24 @@ func TestSeedRedisSeenAndHot(t *testing.T) {
 		t.Fatalf("hot snapshot ok=%v entries=%+v", ok, entries)
 	}
 }
+
+func TestSkipRedisStillInvalidatesPreviousDataset(t *testing.T) {
+	ctx := t.Context()
+	rdb := testdb.Redis(t)
+	keys := []string{"timeline:2", "author:posts:3", "post:entity:13", "user:brief:2", "user:profile:user2", "seen:user:2", "hot:post:merge:1m:1"}
+	for _, key := range append(keys, "unrelated") {
+		if err := rdb.Set(ctx, key, "old", time.Minute).Err(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := seedRedis(ctx, rdb, Options{SkipRedis: true}, nil, time.Now())
+	if err != nil || got.Enabled {
+		t.Fatalf("预热状态异常: %+v %v", got, err)
+	}
+	if n, err := rdb.Exists(ctx, keys...).Result(); err != nil || n != 0 {
+		t.Fatalf("有 %d 个旧缓存残留: %v", n, err)
+	}
+	if err := rdb.Get(ctx, "unrelated").Err(); err != nil {
+		t.Fatal("误删无关键", err)
+	}
+}

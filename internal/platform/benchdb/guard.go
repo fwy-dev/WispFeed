@@ -58,3 +58,11 @@ func Verify(db *gorm.DB, marker string) error {
 	}
 	return nil
 }
+
+// UsersFile 读取当前用户表的物理文件编号。PostgreSQL 在 TRUNCATE 时换新文件，
+// 两个独立入口即使造出相同数量的用户，也能识别上一次重置留下的摘要。
+func UsersFile(db *gorm.DB) (int64, error) {
+	var id int64
+	err := db.Raw("select pg_relation_filenode('public.users')::bigint").Row().Scan(&id)
+	return id, err
+}

@@ -219,3 +219,47 @@ func TestLocalLRUEviction(t *testing.T) {
 		t.Fatalf("expected c to exist, got %v %v", v, ok)
 	}
 }
+
+func TestDatasetResetClearsLocalCache(t *testing.T) {
+	ctx := t.Context()
+	rdb := testdb.Redis(t)
+	c := newSampleCache(rdb, "test:cache:reset")
+	go c.SubscribeInvalidations(ctx)
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		n, err := rdb.PubSubNumSub(ctx, cache.ResetChannel).Result()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n[cache.ResetChannel] > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("未订阅重置通知")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	value := "before"
+	load := func(_ context.Context, id int64) (sample, bool, error) { return sample{ID: id, Body: value}, true, nil }
+	if _, ok, err := c.Get(ctx, 1, load); err != nil || !ok {
+		t.Fatal("预热失败", err)
+	}
+	if err := rdb.Del(ctx, "test:sample:1").Err(); err != nil {
+		t.Fatal(err)
+	}
+	if err := rdb.Publish(ctx, cache.ResetChannel, "reset").Err(); err != nil {
+		t.Fatal(err)
+	}
+	value = "after"
+	for time.Now().Before(deadline) {
+		got, ok, err := c.Get(ctx, 1, load)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ok && got.Body == "after" {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("数据集重置后仍命中旧的本地缓存")
+}

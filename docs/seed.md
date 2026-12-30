@@ -93,3 +93,9 @@ make bench-seed BENCH_RESET=feed_bench BENCH_SCALE=medium BENCH_BIG_THRESHOLD=10
 - `comments`（10,000 行）：2.80 MiB
 - `notifications` + `notification_like_actors`：3.02 MiB
 - `direct_messages`：0.48 MiB
+
+### 重置后的缓存与摘要校验
+
+- 造数会重用用户和帖子 ID。配置了隔离 Redis 时，生成器先清理旧数据集的时间线、作者、实体、已读和热榜缓存，再通过 Pub/Sub 通知 API 副本清空本地缓存。`--skip-redis` 仅跳过已读和热榜预热。造数期间仍应停止其他读写并排空队列。
+- 生成器在同目录写入临时文件，完成后原子替换 `latest.json`。命令行与网页各自保存摘要，共用同一隔离数据库。签发压测令牌前会核对有效账号数和新摘要的 `users_filenode`。PostgreSQL 的 TRUNCATE 或表重写会改变该编号，遇到不匹配请检查是否切换过造数入口或执行过表重写。该编号仅用于检测旧摘要，隔离身份仍由原主库校验决定。
+- 旧摘要没有该字段，兼容读取时会打印警告，仅凭用户数无法识别同等规模的重复造数。不要为了工具升级直接重置已有数据。

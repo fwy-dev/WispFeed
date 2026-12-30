@@ -21,7 +21,6 @@ import {
   estimateSeed,
   fetchOpsStatus,
   runSeed,
-  type SeedEstimate,
   type SeedParams,
 } from './opsApi'
 
@@ -48,6 +47,11 @@ const presets = [
   },
 ] as const
 
+function validInteger(value: string, min: number, max: number) {
+  const n = Number(value)
+  return value !== '' && Number.isSafeInteger(n) && n >= min && n <= max
+}
+
 export function SeedPage() {
   const client = useQueryClient()
   const session = useSession()
@@ -59,8 +63,6 @@ export function SeedPage() {
   const [mediaVideos, setMediaVideos] = useState('0')
   const [skipRedis, setSkipRedis] = useState(false)
   const [confirm, setConfirm] = useState('')
-  const [estimate, setEstimate] = useState<SeedEstimate | null>(null)
-
   const statusQuery = useQuery({
     queryKey: ['admin', 'ops', 'status', session?.handle],
     queryFn: ({ signal }) => fetchOpsStatus(signal),
@@ -70,36 +72,36 @@ export function SeedPage() {
       q.state.data?.current_task?.status === 'running' ? 1500 : false,
   })
 
-  function buildParams(withConfirm = false): SeedParams {
-    const params: SeedParams = {
-      seed: Number(seedVal) || 1,
-      media_images: Number(mediaImages) || 0,
-      media_videos: Number(mediaVideos) || 0,
-      skip_redis: skipRedis,
-    }
-    if (preset === 'custom') {
-      params.users = Number(customUsers) || 1000
-    } else {
-      params.scale = preset
-    }
-    if (withConfirm) {
-      params.confirm = confirm.trim()
-    }
-    return params
+  const params: SeedParams = {
+    seed: Number(seedVal),
+    media_images: Number(mediaImages),
+    media_videos: Number(mediaVideos),
+    skip_redis: skipRedis,
+    ...(preset === 'custom'
+      ? { users: Number(customUsers) }
+      : { scale: preset }),
   }
+  const paramsValid =
+    (preset !== 'custom' || validInteger(customUsers, 1000, 100000)) &&
+    validInteger(seedVal, 1, Number.MAX_SAFE_INTEGER) &&
+    validInteger(mediaImages, 0, 20) &&
+    validInteger(mediaVideos, 0, 10)
 
+  // 预估只属于发起请求时的参数，修改规模后旧请求即使晚返回也不能覆盖新值。
   const estimateMut = useMutation({
-    mutationFn: () => estimateSeed(buildParams(false)),
-    onSuccess: (data) => {
-      setEstimate(data)
-    },
+    mutationFn: estimateSeed,
     onError: (err) => {
       toast(errorText(err, '预估失败，请检查参数。'))
     },
   })
+  const estimate =
+    paramsValid &&
+    JSON.stringify(estimateMut.variables) === JSON.stringify(params)
+      ? estimateMut.data
+      : undefined
 
   const runMut = useMutation({
-    mutationFn: () => runSeed(buildParams(true)),
+    mutationFn: () => runSeed({ ...params, confirm: confirm.trim() }),
     onSuccess: () => {
       toast('已启动中文 Seed 造数任务')
       setConfirm('')
@@ -132,10 +134,11 @@ export function SeedPage() {
   const task = status?.current_task
   const running = task?.status === 'running'
   const canSubmit =
-    Boolean(status?.enabled) &&
+    status?.enabled === true &&
+    paramsValid &&
     !running &&
     !runMut.isPending &&
-    Boolean(status?.target_db) &&
+    status.target_db === 'feed_bench' &&
     confirm.trim() === status?.target_db
 
   return (
@@ -209,7 +212,10 @@ export function SeedPage() {
           </section>
 
           <div className="grid gap-6 lg:grid-cols-2">
-            <section className="space-y-4 rounded-2xl border border-line p-5">
+            <section
+              className="space-y-4 rounded-2xl border border-line p-5"
+              onChange={() => setConfirm('')}
+            >
               <h2 className="text-base font-semibold">
                 1. 造数规模与参数
               </h2>
@@ -225,7 +231,10 @@ export function SeedPage() {
                         ? 'border-ink bg-hover'
                         : 'border-line hover:bg-hover/60')
                     }
-                    onClick={() => setPreset(p.id)}
+                    onClick={() => {
+                      setPreset(p.id)
+                      setConfirm('')
+                    }}
                   >
                     <p className="text-sm font-medium">{p.label}</p>
                     <p className="mt-0.5 text-xs text-mute">{p.desc}</p>
@@ -295,15 +304,27 @@ export function SeedPage() {
                   checked={skipRedis}
                   onChange={(e) => setSkipRedis(e.target.checked)}
                 />
-                跳过 Redis 已读记录与热榜预热（仅写数据库）
+                跳过已读记录与热榜预热（仍清理隔离库旧缓存）
               </label>
 
+              {!paramsValid && (
+                <p
+                  role="alert"
+                  className="text-sm text-red-700 dark:text-red-300"
+                >
+                  请填写范围内的整数，随机种子须为正安全整数。
+                </p>
+              )}
               <div className="flex flex-wrap gap-2 pt-1">
                 <button
                   type="button"
                   className="btn-quiet border border-line"
-                  disabled={!status.enabled || estimateMut.isPending}
-                  onClick={() => estimateMut.mutate()}
+                  disabled={
+                    !status.enabled ||
+                    !paramsValid ||
+                    estimateMut.isPending
+                  }
+                  onClick={() => estimateMut.mutate(params)}
                 >
                   {estimateMut.isPending
                     ? '预估中…'
