@@ -261,6 +261,10 @@ run_one_scenario() {
     local script
     script=$(scenario_script "$scenario")
     local cache_mode=${BENCH_CACHE_MODE:-hot}
+    [[ ${cache_mode,,} == hot || ${cache_mode,,} == cold ]] || fail "缓存模式仅支持 hot 或 cold。"
+    if [[ $scenario == S04 && ${cache_mode,,} == cold && ! $warmup =~ ^0(s|ms|m|h)?$ ]]; then
+        fail "S04 冷启动不能预热同一批探针账号，请设置 BENCH_WARMUP=0s。"
+    fi
     local active_limit_mode
     active_limit_mode=$(current_limit_mode)
     if [[ -n ${BENCH_LIMIT_MODE:-} && ${BENCH_LIMIT_MODE,,} != "$active_limit_mode" ]]; then

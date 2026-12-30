@@ -467,3 +467,61 @@ test.each([
     expect(screen.queryByText(/全部正常/)).toBeNull()
   },
 )
+
+test('无造数摘要时拒绝压测，S04 冷启动强制禁用预热', async () => {
+  let ready = false
+  let launched: unknown
+  vi.stubGlobal('fetch', async (path: string, init?: RequestInit) => {
+    if (path === '/api/me')
+      return Response.json({ handle: 'boss', is_admin: true })
+    if (path === '/api/admin/ops/status')
+      return Response.json({
+        enabled: true,
+        target_db: 'feed_bench',
+        big_threshold: 80,
+        latest_seed: ready
+          ? { users: 1000, scale: 'small', big_threshold: 80 }
+          : null,
+      })
+    if (path.endsWith('/scenarios'))
+      return Response.json({
+        scenarios: [
+          {
+            id: 'S04',
+            name: '探针',
+            supports_cache_mode: true,
+            default_rate: 10,
+            default_duration_sec: 15,
+          },
+        ],
+      })
+    if (path.endsWith('/bench/run')) {
+      launched = JSON.parse(String(init?.body))
+      return Response.json({})
+    }
+    return Response.json({})
+  })
+  mountAt('/admin/bench')
+  fireEvent.click(
+    await screen.findByRole('button', { name: /S04 · 探针/ }),
+  )
+  const run = screen.getByRole('button', {
+    name: '启动 k6 压测',
+  }) as HTMLButtonElement
+  expect(run.disabled).toBe(true)
+  ready = true
+  fireEvent.click(screen.getByRole('button', { name: '刷新' }))
+  await waitFor(() => expect(run.disabled).toBe(false))
+  fireEvent.click(screen.getByText('冷启动（不预热）'))
+  expect(
+    (screen.getByLabelText(/预热时长/) as HTMLInputElement).disabled,
+  ).toBe(true)
+  fireEvent.click(run)
+  await waitFor(() =>
+    expect(launched).toMatchObject({
+      scenario: 'S04',
+      warmup_sec: 0,
+      cache_mode: 'cold',
+    }),
+  )
+})

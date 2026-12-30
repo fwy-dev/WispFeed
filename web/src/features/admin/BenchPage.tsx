@@ -63,20 +63,28 @@ export function BenchPage() {
   })
 
   const detailQuery = useQuery({
-    queryKey: ['admin', 'ops', 'report', selectedReport],
+    queryKey: [
+      'admin',
+      'ops',
+      'report',
+      session?.handle,
+      selectedReport,
+    ],
     queryFn: ({ signal }) => fetchReportDetail(selectedReport!, signal),
-    enabled: Boolean(selectedReport),
+    enabled:
+      statusQuery.data?.enabled === true && Boolean(selectedReport),
     retry: false,
   })
 
+  const coldProbe = scenario === 'S04' && cacheMode === 'cold'
   const runMut = useMutation({
     mutationFn: () =>
       runBench({
         scenario,
-        rate: Number(rate) || 10,
-        warmup_sec: Number(warmupSec) || 0,
-        duration_sec: Number(durationSec) || 15,
-        cache_mode: cacheMode,
+        rate: Number(rate),
+        warmup_sec: coldProbe ? 0 : Number(warmupSec),
+        duration_sec: Number(durationSec),
+        cache_mode: coldProbe ? 'cold' : 'hot',
       }),
     onSuccess: () => {
       toast(`已启动 k6 压测：${scenario}`)
@@ -128,6 +136,18 @@ export function BenchPage() {
     (s) => s.id === scenario,
   )
   const reports = reportsQuery.data?.reports ?? []
+  const datasetReady =
+    Boolean(status?.latest_seed) &&
+    (!status?.big_threshold ||
+      status.latest_seed?.big_threshold === status.big_threshold)
+  const canRun =
+    status?.enabled === true &&
+    status.target_db === 'feed_bench' &&
+    datasetReady &&
+    !!currentScenario &&
+    !scenariosQuery.isError &&
+    !running &&
+    !runMut.isPending
 
   function pickScenario(item: BenchScenario) {
     setScenario(item.id)
@@ -202,7 +222,20 @@ export function BenchPage() {
                 {running ? `运行中：${task?.title}` : '空闲'}
               </p>
               <p className="mt-1 text-xs text-mute">
-                建议压测时同步打开「系统监控」页观察实时指标曲线
+                {status.enabled && (
+                  <>
+                    压测曲线请查看本机{' '}
+                    <a
+                      href="http://127.0.0.1:13000/d/feed/feed"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="underline"
+                    >
+                      隔离环境 Grafana
+                    </a>
+                    。系统监控页展示当前业务站点。
+                  </>
+                )}
               </p>
             </div>
           </section>
@@ -212,6 +245,12 @@ export function BenchPage() {
               <h2 className="text-base font-semibold">
                 1. 选择压测场景（S01～S10）
               </h2>
+              {scenariosQuery.isError && (
+                <Failed
+                  error={scenariosQuery.error}
+                  retry={scenariosQuery.refetch}
+                />
+              )}
               <div className="grid gap-2 sm:grid-cols-2">
                 {scenarios.map((s) => (
                   <button
@@ -250,7 +289,7 @@ export function BenchPage() {
                   className="space-y-4"
                   onSubmit={(e) => {
                     e.preventDefault()
-                    if (!running && !runMut.isPending) runMut.mutate()
+                    if (canRun) runMut.mutate()
                   }}
                 >
                   <div className="rounded-xl bg-hover px-3.5 py-2.5 text-sm">
@@ -272,6 +311,7 @@ export function BenchPage() {
                       <input
                         className="field mt-1"
                         type="number"
+                        required
                         min={1}
                         max={500}
                         value={rate}
@@ -283,9 +323,11 @@ export function BenchPage() {
                       <input
                         className="field mt-1"
                         type="number"
+                        required
                         min={0}
                         max={30}
-                        value={warmupSec}
+                        disabled={coldProbe}
+                        value={coldProbe ? '0' : warmupSec}
                         onChange={(e) => setWarmupSec(e.target.value)}
                       />
                     </label>
@@ -294,6 +336,7 @@ export function BenchPage() {
                       <input
                         className="field mt-1"
                         type="number"
+                        required
                         min={5}
                         max={120}
                         value={durationSec}
@@ -321,18 +364,24 @@ export function BenchPage() {
                           >
                             {mode === 'hot'
                               ? '热缓存 (hot)'
-                              : '冷缓存 (cold)'}
+                              : '冷启动（不预热）'}
                           </button>
                         ))}
                       </div>
                     </div>
                   )}
 
+                  {!datasetReady && (
+                    <p role="alert" className="text-sm text-mute">
+                      缺少匹配的造数摘要，请先核对 Seed 数据和大 V
+                      阈值。
+                    </p>
+                  )}
                   <div className="flex flex-wrap gap-2 pt-1">
                     <button
                       type="submit"
                       className="btn inline-flex items-center gap-1.5 disabled:opacity-40"
-                      disabled={running || runMut.isPending}
+                      disabled={!canRun}
                     >
                       <Play size={15} aria-hidden />
                       {runMut.isPending ? '启动中…' : '启动 k6 压测'}
@@ -384,7 +433,12 @@ export function BenchPage() {
                 历史中文压测报告（{reports.length}）
               </h2>
             </div>
-            {reports.length === 0 ? (
+            {reportsQuery.isError ? (
+              <Failed
+                error={reportsQuery.error}
+                retry={reportsQuery.refetch}
+              />
+            ) : reports.length === 0 ? (
               <p className="px-4 py-8 text-center text-sm text-mute">
                 暂无压测报告，运行任一场景后将自动保存在此。
               </p>

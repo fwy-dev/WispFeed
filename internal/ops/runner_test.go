@@ -290,3 +290,29 @@ func TestCancelRequiresCurrentTaskID(t *testing.T) {
 		t.Fatal("未能中止指定任务")
 	}
 }
+
+func TestReportRequiresSteadySuccess(t *testing.T) {
+	for _, tc := range []struct {
+		payload string
+		passed  bool
+	}{
+		{`"success_requests":0,"errors":{"rate_limited":10}`, false},
+		{`"success_requests":8,"errors":{"rate_limited":2}`, true},
+		{`"success_requests":9,"errors":{"validation_failed":1}`, false},
+		{`"success_requests":9,"errors":{"server_errors":1}`, false},
+		{`"success_requests":9,"errors":{"timeouts":1}`, false},
+	} {
+		s, ok := parseReportSummary("demo", "ops", []byte(`{"scenario_id":"S01","requests":10,`+tc.payload+`}`))
+		if !ok || s.passed() != tc.passed {
+			t.Fatalf("报告结果异常 %+v", s)
+		}
+	}
+}
+
+func TestColdProbeRejectsWarmup(t *testing.T) {
+	r, _ := newTestRunner(t, true)
+	rec := doReq(r.Router(), "POST", "/bench/run", r.cfg.Token, `{"scenario":"S04","cache_mode":"cold","warmup_sec":5}`)
+	if rec.Code != 400 {
+		t.Fatalf("同一批探针不应先预热: %d", rec.Code)
+	}
+}

@@ -472,6 +472,11 @@ func (r *Runner) handleBenchRun(c *gin.Context) {
 		return
 	}
 
+	if sc.ID == "S04" && cacheMode == "cold" && in.WarmupSec != 0 {
+		httpx.Error(c, http.StatusBadRequest, "S04 冷启动不能预热同一批探针账号")
+		return
+	}
+
 	actor := strings.TrimSpace(c.GetHeader("X-Admin-Handle"))
 	title := fmt.Sprintf("%s %s（%d iter/s · %ds）", sc.ID, sc.Name, in.Rate, in.DurationSec)
 	task, taskCtx, err := r.startTask("bench", title, actor)
@@ -550,10 +555,14 @@ func (r *Runner) runBenchTask(ctx context.Context, task *Task, sc Scenario, in b
 
 	reportJSON := filepath.Join(outDir, runID+".json")
 	rawReport, readErr := os.ReadFile(reportJSON)
-	if _, ok := parseReportSummary(runID, resultsSubdir, rawReport); readErr == nil && ok {
+	if summary, ok := parseReportSummary(runID, resultsSubdir, rawReport); readErr == nil && ok {
 		r.mu.Lock()
 		task.ReportID = runID
 		r.mu.Unlock()
+		if err == nil && !summary.passed() {
+			r.finishTask(task, 1, errors.New("稳态没有成功请求，或存在超时、服务端错误或业务校验失败，请查看报告"))
+			return
+		}
 	} else if err == nil {
 		r.finishTask(task, 1, errors.New("k6 未生成可读取的报告"))
 		return
@@ -636,21 +645,29 @@ func (r *Runner) handleCancel(c *gin.Context) {
 }
 
 type ReportSummary struct {
-	ID             string   `json:"id"`
-	Mode           string   `json:"mode"`
-	Scenario       string   `json:"scenario"`
-	Title          string   `json:"title"`
-	Timestamp      string   `json:"timestamp"`
-	Scale          string   `json:"scale"`
-	TargetRate     float64  `json:"target_rate"`
-	Requests       int64    `json:"requests"`
-	SuccessRPS     float64  `json:"success_rps"`
-	SuccessRatePct float64  `json:"success_rate_pct"`
-	P50Ms          *float64 `json:"p50_ms"`
-	P95Ms          *float64 `json:"p95_ms"`
-	P99Ms          *float64 `json:"p99_ms"`
-	RateLimited    int64    `json:"rate_limited"`
-	ServerErrors   int64    `json:"server_errors"`
+	ID               string   `json:"id"`
+	Mode             string   `json:"mode"`
+	Scenario         string   `json:"scenario"`
+	Title            string   `json:"title"`
+	Timestamp        string   `json:"timestamp"`
+	Scale            string   `json:"scale"`
+	TargetRate       float64  `json:"target_rate"`
+	Requests         int64    `json:"requests"`
+	SuccessRequests  int64    `json:"success_requests"`
+	ValidationFailed int64    `json:"validation_failed"`
+	Timeouts         int64    `json:"timeouts"`
+	SuccessRPS       float64  `json:"success_rps"`
+	SuccessRatePct   float64  `json:"success_rate_pct"`
+	P50Ms            *float64 `json:"p50_ms"`
+	P95Ms            *float64 `json:"p95_ms"`
+	P99Ms            *float64 `json:"p99_ms"`
+	RateLimited      int64    `json:"rate_limited"`
+	ServerErrors     int64    `json:"server_errors"`
+}
+
+// 限流场景允许部分 429，但至少要有一次业务成功。进程正常退出不代表断言通过。
+func (s ReportSummary) passed() bool {
+	return s.SuccessRequests > 0 && s.ValidationFailed == 0 && s.ServerErrors == 0 && s.Timeouts == 0
 }
 
 func (r *Runner) handleListReports(c *gin.Context) {
@@ -703,12 +720,15 @@ func parseReportSummary(id, mode string, raw []byte) (ReportSummary, bool) {
 		Config struct {
 			Rate float64 `json:"rate"`
 		} `json:"config"`
-		Requests       int64   `json:"requests"`
-		SuccessRPS     float64 `json:"success_rps"`
-		SuccessRatePct float64 `json:"business_success_rate"`
-		Errors         struct {
-			RateLimited  int64 `json:"rate_limited"`
-			ServerErrors int64 `json:"server_errors"`
+		Requests        int64   `json:"requests"`
+		SuccessRequests int64   `json:"success_requests"`
+		SuccessRPS      float64 `json:"success_rps"`
+		SuccessRatePct  float64 `json:"business_success_rate"`
+		Errors          struct {
+			ValidationFailed int64 `json:"validation_failed"`
+			Timeouts         int64 `json:"timeouts"`
+			RateLimited      int64 `json:"rate_limited"`
+			ServerErrors     int64 `json:"server_errors"`
 		} `json:"errors"`
 		MS struct {
 			P50 *float64 `json:"med"`
@@ -723,21 +743,24 @@ func parseReportSummary(id, mode string, raw []byte) (ReportSummary, bool) {
 		mode = doc.LimitMode
 	}
 	return ReportSummary{
-		ID:             id,
-		Mode:           mode,
-		Scenario:       doc.Scenario,
-		Title:          doc.Title,
-		Timestamp:      doc.Timestamp,
-		Scale:          doc.Dataset.Scale,
-		TargetRate:     doc.Config.Rate,
-		Requests:       doc.Requests,
-		SuccessRPS:     doc.SuccessRPS,
-		SuccessRatePct: doc.SuccessRatePct,
-		P50Ms:          doc.MS.P50,
-		P95Ms:          doc.MS.P95,
-		P99Ms:          doc.MS.P99,
-		RateLimited:    doc.Errors.RateLimited,
-		ServerErrors:   doc.Errors.ServerErrors,
+		ID:               id,
+		Mode:             mode,
+		Scenario:         doc.Scenario,
+		Title:            doc.Title,
+		Timestamp:        doc.Timestamp,
+		Scale:            doc.Dataset.Scale,
+		TargetRate:       doc.Config.Rate,
+		Requests:         doc.Requests,
+		SuccessRequests:  doc.SuccessRequests,
+		ValidationFailed: doc.Errors.ValidationFailed,
+		Timeouts:         doc.Errors.Timeouts,
+		SuccessRPS:       doc.SuccessRPS,
+		SuccessRatePct:   doc.SuccessRatePct,
+		P50Ms:            doc.MS.P50,
+		P95Ms:            doc.MS.P95,
+		P99Ms:            doc.MS.P99,
+		RateLimited:      doc.Errors.RateLimited,
+		ServerErrors:     doc.Errors.ServerErrors,
 	}, true
 }
 

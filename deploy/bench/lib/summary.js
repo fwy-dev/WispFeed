@@ -95,7 +95,7 @@ export function makeSummaryHandler(meta) {
     const m = data.metrics || {};
     const nowISO = new Date().toISOString();
 
-    const steadyRequests = m.biz_requests?.values?.count ?? m.http_reqs?.values?.count ?? 0;
+    const steadyRequests = m.biz_requests?.values?.count ?? 0;
     const totalHttpReqs = m.http_reqs?.values?.count ?? steadyRequests;
     const rateLimited = m.biz_rate_limited?.values?.count ?? 0;
     const serverErrors = m.biz_server_errors?.values?.count ?? 0;
@@ -103,16 +103,9 @@ export function makeSummaryHandler(meta) {
     const timeouts = m.biz_timeouts?.values?.count ?? 0;
     const droppedIterations = m.dropped_iterations?.values?.count ?? 0;
 
-    const bizSuccessRate =
-      m.biz_success?.values?.rate !== undefined
-        ? m.biz_success.values.rate * 100
-        : m.checks?.values?.rate !== undefined
-          ? m.checks.values.rate * 100
-          : 0;
-    const successCount =
-      m.biz_success?.values?.passes !== undefined
-        ? m.biz_success.values.passes
-        : Math.max(0, steadyRequests - rateLimited - serverErrors - validationFailed - timeouts);
+    // HTTP 总量和 checks 还可能包含 setup 与预热，不能用于推断稳态成功数。
+    const successCount = m.biz_success?.values?.passes ?? 0;
+    const bizSuccessRate = steadyRequests > 0 ? (successCount / steadyRequests) * 100 : 0;
 
     const runDurationSec =
       meta.durationSec && meta.durationSec > 0
@@ -121,17 +114,8 @@ export function makeSummaryHandler(meta) {
     const successRPS = successCount / Math.max(0.001, runDurationSec);
     const totalRPS = steadyRequests / Math.max(0.001, runDurationSec);
 
-    // 严格使用仅业务成功请求耗时（biz_success_latency）；若成功数为 0（如 100% 限流/失败），显示 -- 绝不拿 429 耗时冒充。
-    const hasSuccessLatency =
-      successCount > 0 &&
-      m.biz_success_latency &&
-      m.biz_success_latency.values &&
-      m.biz_success_latency.values.med !== undefined;
-    const latency =
-      steadyRequests > 0 && successCount === 0
-        ? { avg: null, p50: null, p95: null, p99: null, max: null }
-        : extractLatency(hasSuccessLatency ? m.biz_success_latency : m.biz_latency || m.http_req_duration);
-    const allLatency = extractLatency(m.biz_latency || m.http_req_duration);
+    const latency = extractLatency(successCount > 0 ? m.biz_success_latency : null);
+    const allLatency = extractLatency(steadyRequests > 0 ? m.biz_latency : null);
     const rateLimitLatency = m.biz_ratelimit_latency ? extractLatency(m.biz_ratelimit_latency) : null;
     const rateLimitedRatio = steadyRequests > 0 ? (rateLimited / steadyRequests) * 100 : 0;
     const distortedByRateLimit = rateLimitedRatio >= 5.0;

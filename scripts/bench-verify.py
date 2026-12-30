@@ -51,9 +51,12 @@ def cmd_verify(args):
         if not json_path.is_file() or not md_path.is_file():
             sys.exit("未生成本轮 k6 报告，无法核对业务断言")
         data = json.loads(json_path.read_text(encoding="utf-8"))
-        failures = data["errors"]["validation_failed"]
-        checks.append(("稳态业务断言", data["requests"] > 0 and failures == 0,
-                       f"请求数={data['requests']}，业务校验失败={failures}"))
+        errors = data["errors"]
+        healthy = (data["success_requests"] > 0 and errors["validation_failed"] == 0
+                   and errors["server_errors"] == 0 and errors["timeouts"] == 0)
+        checks.append(("稳态业务断言", healthy,
+                       f"成功请求={data['success_requests']}/{data['requests']}，业务校验失败={errors['validation_failed']}，"
+                       f"服务端错误={errors['server_errors']}，超时={errors['timeouts']}"))
 
     all_ok = all(ok for _, ok, _ in checks)
     print("\n=== 业务结果一致性核对 ===")

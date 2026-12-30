@@ -30,6 +30,10 @@ const groupTrends = {
 
 const { scenarios, meta } = buildRateScenarios('probeCelebrityPaths');
 
+if (CACHE_MODE === 'cold' && meta.warmupSec > 0) {
+  throw new Error('S04 冷启动会重复访问同一批探针，请设置 BENCH_WARMUP=0s');
+}
+
 export const options = {
   scenarios,
   setupTimeout: '120s',
@@ -80,7 +84,7 @@ export const handleSummary = makeSummaryHandler({
   name: '不同大 V 关注数量路径对比',
   title: '大 V 推拉混合路径压测报告',
   goal: '对比关注 0/1/4/16/64/65 位大 V 时的推拉混合策略与 64 阈值回退表现',
-  cacheState: CACHE_MODE === 'cold' ? '冷缓存（cold）' : '热缓存（hot，已预热 64 位大 V 缓存）',
+  cacheState: CACHE_MODE === 'cold' ? '冷启动后逐步回暖（cold）' : '热缓存（hot，已预热 64 位大 V 缓存）',
   extraTrends: [
     { label: '0 位大 V', metric: 'celeb_0_ms' },
     { label: '1 位大 V', metric: 'celeb_1_ms' },

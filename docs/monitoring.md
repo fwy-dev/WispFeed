@@ -17,7 +17,7 @@
 
 访问地址：
 - 隔离压测环境：`http://127.0.0.1:13000/d/feed/feed`
-- 开发环境：`http://127.0.0.1:3000/d/feed/feed`，使用 admin 和本地 `.env` 中的 `GRAFANA_ADMIN_PASSWORD` 登录。
+- 开发环境：`http://127.0.0.1:3000/grafana/d/feed/feed`，使用 admin 和本地 `.env` 中的 `GRAFANA_ADMIN_PASSWORD` 登录。
 
 | 面板分组 | 核心指标 |
 | --- | --- |
